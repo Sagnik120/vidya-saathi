@@ -663,4 +663,11 @@ export interface AiGuardrails {
 export interface SecurityIncident {
   id: string; source: string; kind: string; severity: string; layer: string; text: string; status: string; guest: boolean;
   reviewer_note: string | null; created_at: string | null; reviewed_at: string | null;
+  user?: IncidentUser | null;
+}
+
+export interface IncidentUser {
+  incident_count: number; first_seen: string | null; guest: boolean; caller?: string; deleted?: boolean;
+  id?: string; name?: string; email?: string; role?: string; grade?: string | null; board?: string | null;
+  is_active?: boolean; joined?: string | null; last_login?: string | null;
 }

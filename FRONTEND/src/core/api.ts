@@ -439,6 +439,8 @@ export const api = {
       incidents: (status = "open") => request<{ items: SecurityIncident[]; counts: Record<string, number> }>(`/admin/ai/incidents?status=${enc(status)}`),
       decideIncident: (id: string, status: "resolved" | "dismissed", note = "") =>
         request<SecurityIncident>(`/admin/ai/incidents/${enc(id)}`, { method: "POST", body: { status, note } }),
+      actOnUser: (id: string, action: "warn" | "suspend" | "reactivate", note = "") =>
+        request<SecurityIncident>(`/admin/ai/incidents/${enc(id)}/action`, { method: "POST", body: { action, note } }),
     },
   },
 };

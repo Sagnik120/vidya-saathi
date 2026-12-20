@@ -471,6 +471,11 @@ function Incidents() {
     mutationFn: ({ id, s }: { id: string; s: "resolved" | "dismissed" }) => api.admin.ai.decideIncident(id, s),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["admin", "ai"] }); },
   });
+  const act = useMutation({
+    mutationFn: ({ id, a, note }: { id: string; a: "warn" | "suspend" | "reactivate"; note?: string }) => api.admin.ai.actOnUser(id, a, note),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["admin"] }); },
+    onError: (e: unknown) => alert(e instanceof Error ? e.message : "Action failed"),
+  });
   const items: SecurityIncident[] = q.data?.items ?? [];
   return (
     <div className="space-y-3">
@@ -487,6 +492,11 @@ function Incidents() {
             <span className="ml-auto text-xs text-ink-3">{ago(it.created_at)}</span>
           </div>
           <p className="mt-2 rounded-xl bg-paper-2 p-3 font-mono text-xs text-ink-2">{it.text}</p>
+          <Offender it={it} busy={act.isPending} onAct={(a) => {
+            if (a === "suspend" && !confirm(`Suspend ${it.user?.name ?? "this user"}? They are signed out everywhere immediately.`)) return;
+            const note = a === "reactivate" ? "" : (prompt("Optional note (sent with a warning, kept on the incident):") ?? "");
+            act.mutate({ id: it.id, a, note });
+          }} />
           {it.status === "open" ? (
             <div className="mt-3 flex gap-2">
               <button onClick={() => decide.mutate({ id: it.id, s: "resolved" })} className="rounded-xl bg-ink px-3 py-1.5 text-sm text-white">Confirm attack · resolve</button>
@@ -495,6 +505,41 @@ function Incidents() {
           ) : <p className="mt-2 text-xs text-ink-3">{it.status} {ago(it.reviewed_at)}{it.reviewer_note ? ` · ${it.reviewer_note}` : ""}</p>}
         </Card>
       ))}
+    </div>
+  );
+}
+
+function Offender({ it, onAct, busy }: { it: SecurityIncident; onAct: (a: "warn" | "suspend" | "reactivate") => void; busy: boolean }) {
+  const u = it.user;
+  if (!u) return null;
+  const repeat = u.incident_count > 1;
+  if (u.guest) return (
+    <div className="mt-2 rounded-xl border border-line p-3 text-xs text-ink-2">
+      <span className="font-semibold">Guest (not signed in)</span> · caller <span className="font-mono">{u.caller}…</span> (hashed address)
+      · <span className={repeat ? "font-semibold text-rose" : ""}>{u.incident_count} incident{u.incident_count === 1 ? "" : "s"}</span> since {ago(u.first_seen)}
+      <p className="mt-1 text-ink-3">No account to act on. Repeats from the same caller escalate to critical and are rate-limited per address.</p>
+    </div>
+  );
+  if (u.deleted) return <p className="mt-2 text-xs text-ink-3">The account behind this has since been deleted.</p>;
+  return (
+    <div className="mt-2 rounded-xl border border-line p-3 text-xs">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-ink-2">
+        <span className="text-sm font-semibold text-ink">{u.name}</span>
+        <span className="font-mono">{u.email}</span>
+        <Badge>{u.role}</Badge>
+        {u.grade && <span>Class {u.grade}{u.board ? ` · ${u.board}` : ""}</span>}
+        {u.is_active === false ? <Badge tone="rose" dot>suspended</Badge> : <Badge tone="sage" dot>active</Badge>}
+      </div>
+      <p className="mt-1 text-ink-3">
+        <span className={repeat ? "font-semibold text-rose" : ""}>{u.incident_count} incident{u.incident_count === 1 ? "" : "s"} total</span>
+        {" "}· first {ago(u.first_seen)} · joined {ago(u.joined)} · last login {ago(u.last_login)}
+      </p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button disabled={busy} onClick={() => onAct("warn")} className="rounded-lg border border-amber-400 px-2.5 py-1 text-amber-700 disabled:opacity-50">Send warning</button>
+        {u.is_active === false
+          ? <button disabled={busy} onClick={() => onAct("reactivate")} className="rounded-lg border border-line px-2.5 py-1 disabled:opacity-50">Reactivate account</button>
+          : u.role !== "admin" && <button disabled={busy} onClick={() => onAct("suspend")} className="rounded-lg bg-rose px-2.5 py-1 text-white disabled:opacity-50">Suspend account</button>}
+      </div>
     </div>
   );
 }
