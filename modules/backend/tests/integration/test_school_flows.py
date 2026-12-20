@@ -308,7 +308,7 @@ def test_games_award_points_and_rank_within_the_class(client):
 @pytest.mark.parametrize("role,msg,expect", [
     ("student", "how do I ask a doubt", "/doubts"),
     ("teacher", "how do I create a test", "/teacher?tab=tests"),
-    ("admin", "assign a class teacher", "/admin?tab=teachers"),
+    ("admin", "assign a class teacher", "/admin?tab=learners&view=teachers"),
 ])
 def test_help_bot_knows_where_things_are_for_each_role(client, role, msg, expect):
     u = make_user(role)
