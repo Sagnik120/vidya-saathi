@@ -8,7 +8,8 @@
 import type {
   Dashboard, Lesson, LessonDetail, LessonList, PracticeSet, PracticeResult, User, TokenResponse,
   DocumentInfo, AdminOverview, AdminLive, AdminEscalations, AdminInsights, AdminQuality,
-  AdminPipeline, AdminLearners, AdminSafety, SafetyItem, CourseMap, EvidenceResult, MistakeReview, StudyPlan, AdminLearnerDetail, AdminStaff, Analytics, SavedNote, Journey,
+  AiEvaluation, AiObservability, AiGuardrails, SecurityIncident,
+  AdminPipeline, AdminLearners, AdminSafety, SafetyItem, CourseMap, EvidenceResult, MistakeReview, StudyPlan, AdminLearnerDetail, StaffMember, AdminStaff, Analytics, SavedNote, Journey,
   SkillConcept, SkillMap, Placement, PlacementAnswer, PlacementStep, WhyEntry, ReviewDue, ReviewSet, ReviewResult,
   SyllabusPath, BoardsInfo, DoubtThread, MyTeachers, ClassTest, LeaderRow, StudentTestReport, TeacherTestReport,
   TeacherStudents, TeacherStudentDetail, Teaching, AppNotification, DoubtQuery, DoubtStats, TeacherOverview, GameBoard, TestBoard, Journey2, JourneyStage,
@@ -390,8 +391,13 @@ export const api = {
   markRead: (ids?: string[]) => request("/notifications/read", { method: "POST", body: { ids: ids ?? null } }),
   removeNotification: (id: string) => request(`/notifications/${enc(id)}`, { method: "DELETE" }),
   clearNotifications: (readOnly = true) => request<{ removed: number }>(`/notifications?read_only=${readOnly}`, { method: "DELETE" }),
-  helpChat: (message: string, lang: string, page?: string) =>
-    request<{ reply: string; link: string | null; label: string | null }>("/help/chat", { method: "POST", body: { message, lang, page } }),
+  helpChat: (message: string, lang: string, page?: string, conversation_id?: string) =>
+    request<{ reply: string; link: string | null; label: string | null; conversation_id: string; mode: string;
+      sources: Array<{ id: string; title: string }>; escalated: boolean; memory_used: number }>(
+      "/help/chat", { method: "POST", body: { message, lang, page, conversation_id } }),
+  helpMemory: () => request<{ memories: Array<{ id: string; kind: string; text: string }> }>("/help/memory"),
+  helpForget: (conversation_id?: string) =>
+    request<{ removed: number }>(`/help/memory${conversation_id ? `?conversation_id=${encodeURIComponent(conversation_id)}` : ""}`, { method: "DELETE" }),
 
   // teacher desk
   teacher: {
@@ -424,6 +430,16 @@ export const api = {
     learners: (q = "") => request<AdminLearners>(`/admin/learners${q ? `?q=${enc(q)}` : ""}`),
     staff: (q = "") => request<AdminStaff>(`/admin/staff${q ? `?q=${enc(q)}` : ""}`),
     learner: (id: string) => request<AdminLearnerDetail>(`/admin/learners/${enc(id)}`),
+    staffMember: (id: string) => request<StaffMember>(`/admin/staff/${enc(id)}`),
+    ai: {
+      evaluation: () => request<AiEvaluation>("/admin/ai/evaluation"),
+      runEvaluation: (suite = "all") => request<{ started: boolean }>("/admin/ai/evaluation/run", { method: "POST", body: { suite } }),
+      observability: (hours = 24) => request<AiObservability>(`/admin/ai/observability?hours=${hours}`),
+      guardrails: () => request<AiGuardrails>("/admin/ai/guardrails"),
+      incidents: (status = "open") => request<{ items: SecurityIncident[]; counts: Record<string, number> }>(`/admin/ai/incidents?status=${enc(status)}`),
+      decideIncident: (id: string, status: "resolved" | "dismissed", note = "") =>
+        request<SecurityIncident>(`/admin/ai/incidents/${enc(id)}`, { method: "POST", body: { status, note } }),
+    },
   },
 };
 

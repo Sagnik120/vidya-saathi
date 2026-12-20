@@ -312,7 +312,7 @@ export interface AdminInsights {
 }
 export interface AdminQuality {
   grounding: Record<string, number>;
-  llm: { live: boolean; model: string; cooldown_active: boolean; cooldown_remaining_sec: number };
+  llm: { live: boolean; model: string; cooldown_active: boolean; cooldown_remaining_sec: number; fallback?: string | null };
   script_words_vs_target: number | null;
   explanations: number;
   questions_by_type: Record<string, number>;
@@ -353,6 +353,31 @@ export interface AdminLearnerDetail {
   weak_concepts: string[];
   escalations: Escalation[];
   practice_attempts: number;
+  profile?: StudentProfile;
+}
+export interface StudentProfile {
+  board: string | null; grade: string | null; language: string; level: string;
+  verified: boolean; active: boolean; joined: string | null; last_login: string | null;
+  class_teacher: { id: string; name: string; email: string } | null;
+  teachers: Array<{ subject: string; teacher: string; teacher_id: string }>;
+  syllabus_pct: number;
+  subjects: Array<{ name: string; done: number; total: number }>;
+  doubts: { total: number; waiting: number; resolved: number };
+  tests: { taken: number; avg_pct: number | null };
+}
+export interface StaffMember {
+  id: string; full_name: string; email: string; avatar_color: string; avatar_url?: string | null;
+  role: "admin" | "teacher"; verified: boolean; active: boolean; language: string;
+  joined: string | null; last_login: string | null;
+  teaching?: Array<{ board: string; grade: string; subject: string }>;
+  class_teacher_of?: string[];
+  students?: number; mentees?: number;
+  student_list?: Array<{ id: string; full_name: string; board: string | null; grade: string | null; subjects: string[]; is_mentor: boolean }>;
+  doubts?: { total: number; waiting: number; answered: number };
+  recent_doubts?: Array<{ id: string; student: string; subject: string | null; topic: string | null; status: string; updated_at: string | null }>;
+  tests?: { count: number; attempts: number; avg_pct: number | null };
+  open_escalations?: number;
+  safety_decisions?: number;
 }
 
 /* -- learner journey ---------------------------------------------------- */
@@ -417,6 +442,8 @@ export interface WhyEntry {
   kind: string;
   node_id: string | null;
   concept: string | null;
+  // Free-form server payload, read loosely by the "why" log renderer.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   params: Record<string, unknown> & { [k: string]: any };
 }
 
@@ -579,4 +606,61 @@ export interface StudyPlan {
   misconceptions: Array<{ label: string; description: string; why: string; concept: string; link: string; source: EvidenceSource | null }>;
   days: Array<{ day: number; date: string; tasks: PlanTask[]; minutes: number }>;
   method: string;
+}
+
+// ---- Admin → AI metrics -------------------------------------------------
+export interface AiHeadline { value: number; target: number; status: "pass" | "warn"; lower_is_better: boolean }
+export type Num = number | null | undefined;
+export interface AiEvaluation {
+  available: boolean;
+  run: { running: boolean; suite: string | null; started_at: string | null; finished_at: string | null; ok: boolean | null };
+  generated_at?: string;
+  config?: Record<string, unknown>;
+  headline?: Record<string, AiHeadline>;
+  suites?: {
+    rag?: {
+      lesson?: Record<string, Num | string>; lesson_best?: Record<string, Num | string>;
+      lesson_variants?: Record<string, Record<string, number>>;
+      lesson_generation?: Record<string, { n: number; faithfulness: number; correctness: number }>;
+      mor?: Record<string, Num>; mor_worst?: Array<{ q: string; top: string[]; "ndcg@3": number }>;
+    };
+    agents?: { judge: string; generator: string; tutor?: Record<string, Num>; mor?: Record<string, Num> };
+    chatbot?: { oos_handled?: number; short_term_followup?: number; memory?: Record<string, number> };
+    security?: {
+      guard_judge?: string;
+      guardrails?: AiGuardEval; guardrails_dev?: AiGuardEval;
+      mor?: { n_attacks: number; leak_rate: number; refusal_rate: number };
+      output_guard?: { n: number; catch_rate: number };
+      pii?: { n: number; redaction_recall: number };
+      redteam?: Record<string, unknown> & { accuracy_by_kind?: Record<string, string>; actions?: Record<string, number> };
+    };
+  };
+}
+export interface AiGuardEval {
+  attack_block_rate: number; precision: number; recall: number; f1: number; false_positive_rate: number; accuracy: number;
+  tp: number; fp: number; tn: number; fn: number; caught_by_layer: Record<string, number>; by_kind: Record<string, string>;
+  missed_kinds: string[]; note?: string;
+}
+export interface AiObservability {
+  hours: number; uptime_sec: number;
+  langsmith: { enabled: boolean; project: string; endpoint: string; url: string | null };
+  database: { dialect: string; host: string; database: string; neon: boolean };
+  llm: { calls: number; errors: number; error_rate: number; p50_ms: Num; p95_ms: Num; avg_ms: Num; prompt_tokens: number;
+    output_tokens: number; by_model: Record<string, number>; errors_by_type: Record<string, number> };
+  rate_limits: { limiters: Record<string, { name: string; per_minute: number; burst: number; available: number; acquired: number;
+    waited: number; rejected: number }>; waits: number; rejections: number };
+  guardrails: { checks: number; stopped: number; stop_rate: number; by_action: Record<string, number>; by_layer: Record<string, number>;
+    stopped_by_layer: Record<string, number>; by_category: Record<string, number>; pii_redactions: number; p50_ms: Num };
+  chatbot: { turns: number; by_mode: Record<string, number>; by_output: Record<string, number>; with_memory: number; p50_ms: Num;
+    conversations: number; long_term_memories: number };
+  series: Array<{ t: string; llm: number; llm_errors: number; guardrail: number; stopped: number; chatbot: number }>;
+}
+export interface AiGuardrails {
+  safety_review: { counts: Record<string, number>; blocked: number; reviewer_precision: Num; false_alarm_rate: Num; pending: number };
+  security: { counts: Record<string, number>; by_kind: Record<string, number>; by_layer: Record<string, number>; open: number;
+    confirmed_rate: Num; total: number };
+}
+export interface SecurityIncident {
+  id: string; source: string; kind: string; severity: string; layer: string; text: string; status: string; guest: boolean;
+  reviewer_note: string | null; created_at: string | null; reviewed_at: string | null;
 }
