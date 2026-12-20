@@ -156,11 +156,16 @@ export function RouteLoader({ pathname }: { pathname: string }) {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     let seen: string[] = [];
     try { seen = JSON.parse(sessionStorage.getItem(SEEN) || "[]"); } catch { /* storage blocked */ }
-    if (seen.includes(kind)) return;
-    try { sessionStorage.setItem(SEEN, JSON.stringify([...seen, kind])); } catch { /* storage blocked */ }
+    if (seen.includes(kind)) { setShow(false); return; }
     setShow(true);
-    const t = setTimeout(() => setShow(false), 480);
-    return () => clearTimeout(t);
+    // Mark the section seen only once the overlay has been hidden: marking it
+    // up front let a re-run of this effect (React dev mode runs effects twice,
+    // and a quick re-navigation does too) skip the hide and leave it stuck.
+    const t = setTimeout(() => {
+      setShow(false);
+      try { sessionStorage.setItem(SEEN, JSON.stringify([...new Set([...seen, kind])])); } catch { /* storage blocked */ }
+    }, 480);
+    return () => { clearTimeout(t); setShow(false); };
   }, [kind]);
   return (
     <AnimatePresence>
