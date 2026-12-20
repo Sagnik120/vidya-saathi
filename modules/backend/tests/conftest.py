@@ -7,11 +7,14 @@ import pytest
 
 # Point every setting at a throwaway location BEFORE the app imports settings.
 _TMP = Path(tempfile.mkdtemp(prefix="vidyasaathi_test_"))
-os.environ["DATABASE_URL"] = f"sqlite:///{_TMP / 'test.db'}"
+# TEST_DATABASE_URL=postgresql://... runs the suite against Postgres (e.g. a Neon branch).
+# Never point it at a database with real data: every test drops all tables.
+os.environ["DATABASE_URL"] = os.getenv("TEST_DATABASE_URL") or f"sqlite:///{_TMP / 'test.db'}"
 os.environ["SECRET_KEY"] = "test-secret-key-not-used-in-production"
 os.environ["MEDIA_ROOT"] = str(_TMP / "media")
 os.environ["UPLOAD_ROOT"] = str(_TMP / "uploads")
 os.environ["EMAIL_DEV_FALLBACK"] = "true"
+os.environ.setdefault("AI_RATE_LIMITS", "false")  # one demo account drives hundreds of requests
 os.environ["EXPOSE_DEV_OTP"] = "true"
 os.environ["SMTP_USER"] = ""
 os.environ["SMTP_PASSWORD"] = ""
