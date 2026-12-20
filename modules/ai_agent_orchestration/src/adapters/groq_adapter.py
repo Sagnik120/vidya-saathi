@@ -25,7 +25,7 @@ from modules.mlops.src.rate_limit import limiter
 logger = logging.getLogger(__name__)
 
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
-DEFAULT_MODEL = "llama-3.3-70b-versatile"
+DEFAULT_MODEL = "openai/gpt-oss-120b"
 TIMEOUT_SEC = 60.0
 MAX_TOKENS = 8192
 RETRY_STATUSES = {429, 500, 502, 503, 504}

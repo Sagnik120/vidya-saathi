@@ -351,7 +351,7 @@ def quality(_: User = Depends(require_system_admin), db: Session = Depends(get_d
         "llm": {
             "live": bool(os.getenv("GEMINI_API_KEY", "").strip() or os.getenv("GROQ_API_KEY", "").strip()),
             "model": os.getenv("GEMINI_MODEL", "gemini") + (
-                f" → fallback Groq {os.getenv('GROQ_MODEL', 'llama-3.3-70b-versatile')}" if os.getenv("GROQ_API_KEY", "").strip() else ""),
+                f" → fallback Groq {os.getenv('GROQ_MODEL', 'openai/gpt-oss-120b')}" if os.getenv("GROQ_API_KEY", "").strip() else ""),
             "fallback": "groq" if os.getenv("GROQ_API_KEY", "").strip() else None,
             "cooldown_active": remaining > 0,
             "cooldown_remaining_sec": int(remaining),
