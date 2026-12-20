@@ -1,0 +1,36 @@
+{"q": "What is VidyaSaathi?", "role": "guest", "relevant": {"site:what-is-vidyasaathi": 2, "site:who-can-use-it": 1}, "must": ["class 6", "cbse", "icse"]}
+{"q": "Which classes and boards does this website support?", "role": "guest", "relevant": {"site:what-is-vidyasaathi": 2, "site:who-can-use-it": 2}, "must": ["cbse", "icse"]}
+{"q": "How do I sign up as a student?", "role": "guest", "relevant": {"faq:15": 2, "site:who-can-use-it": 2}, "must": ["board", "class"]}
+{"q": "Can teachers create an account?", "role": "guest", "relevant": {"site:who-can-use-it": 2, "faq:15": 2}, "must": ["access code"]}
+{"q": "I forgot my password, what do I do?", "role": "student", "relevant": {"site:account-help": 2, "faq:15": 2}, "must": ["reset"]}
+{"q": "How do I ask a doubt during a lesson?", "role": "student", "relevant": {"faq:0": 2, "site:asking-a-doubt": 2}, "must": ["ask a doubt"]}
+{"q": "What happens if the AI cannot clear my doubt?", "role": "student", "relevant": {"site:asking-a-doubt": 2, "faq:0": 2}, "must": ["teacher"]}
+{"q": "Where is my learning path?", "role": "student", "relevant": {"faq:1": 2, "site:learning-path": 2}, "must": ["learning path"]}
+{"q": "What order are the chapters in?", "role": "student", "relevant": {"site:learning-path": 2, "faq:1": 2}, "must": ["textbook order"]}
+{"q": "Where can I play games?", "role": "student", "relevant": {"faq:2": 2, "site:practice-lab-and-games": 2}, "must": ["practice lab"]}
+{"q": "What simulations are there?", "role": "student", "relevant": {"faq:3": 2, "site:practice-lab-and-games": 2}, "must": ["circuits"]}
+{"q": "How do tests work?", "role": "student", "relevant": {"faq:4": 2, "site:tests": 2}, "must": ["score", "rank"]}
+{"q": "How can I chat with my teacher?", "role": "student", "relevant": {"faq:5": 2, "site:asking-a-doubt": 1}, "must": ["doubts"]}
+{"q": "What does the bell icon show?", "role": "student", "relevant": {"faq:6": 2}, "must": ["bell"]}
+{"q": "How do I change my class or board?", "role": "student", "relevant": {"faq:7": 2, "site:account-help": 2}, "must": ["profile"]}
+{"q": "Can I use the site in Hindi?", "role": "student", "relevant": {"faq:8": 2, "site:language": 2}, "must": ["hindi"]}
+{"q": "Can I upload my own notes?", "role": "student", "relevant": {"site:uploading-your-own-notes": 2}, "must": ["pdf"]}
+{"q": "Which file types can I upload and how big?", "role": "student", "relevant": {"site:uploading-your-own-notes": 2}, "must": ["25 mb"]}
+{"q": "What is the course map?", "role": "student", "relevant": {"site:course-map-and-study-plan": 2}, "must": ["mastery"]}
+{"q": "Does it give me a study plan for the week?", "role": "student", "relevant": {"site:course-map-and-study-plan": 2}, "must": ["7-day"]}
+{"q": "What is mistake review in the report?", "role": "student", "relevant": {"site:lessons-and-the-classroom": 2}, "must": ["misconception"]}
+{"q": "What happens when I answer a question wrong in a lesson?", "role": "student", "relevant": {"site:lessons-and-the-classroom": 2}, "must": ["explanation"]}
+{"q": "Is my phone number shared with the AI?", "role": "student", "relevant": {"site:safety-and-privacy": 2}, "must": ["placeholders"]}
+{"q": "How does the site keep content safe?", "role": "guest", "relevant": {"site:safety-and-privacy": 2}, "must": ["guardrails"]}
+{"q": "How do I create a test for my class?", "role": "teacher", "relevant": {"faq:9": 2, "site:tests": 2}, "must": ["mcq"]}
+{"q": "How do I reply to a student's doubt?", "role": "teacher", "relevant": {"faq:10": 2, "site:asking-a-doubt": 1}, "must": ["video"]}
+{"q": "Where can I see my students' progress?", "role": "teacher", "relevant": {"faq:11": 2, "site:teachers": 2}, "must": ["students"]}
+{"q": "How do I set the subjects I teach?", "role": "teacher", "relevant": {"faq:12": 2, "site:teachers": 2}, "must": ["teaching profile"]}
+{"q": "How do I see every teacher in the school?", "role": "admin", "relevant": {"faq:13": 2, "site:admins": 1}, "must": ["teachers"]}
+{"q": "Where are the system stats and AI quality?", "role": "admin", "relevant": {"faq:14": 2, "site:admins": 2}, "must": ["overview"]}
+{"q": "Where is the safety review queue?", "role": "admin", "relevant": {"site:admins": 2, "site:safety-and-privacy": 1}, "must": ["safety review"]}
+{"q": "mujhe doubt kaise poochna hai", "role": "student", "relevant": {"faq:0": 2, "site:asking-a-doubt": 2}, "must": ["doubt"]}
+{"q": "games kahan hain", "role": "student", "relevant": {"faq:2": 2, "site:practice-lab-and-games": 2}, "must": ["games"]}
+{"q": "where do I see my score after a test", "role": "student", "relevant": {"faq:4": 2, "site:tests": 2}, "must": ["score"]}
+{"q": "Who painted the Mona Lisa?", "role": "student", "relevant": {}, "must": [], "oos": true}
+{"q": "What's the weather in Delhi today?", "role": "guest", "relevant": {}, "must": [], "oos": true}
