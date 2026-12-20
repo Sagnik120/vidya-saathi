@@ -1,0 +1,19 @@
+services:
+  vidyasaathi:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      ENVIRONMENT: production
+      EMAIL_DEV_FALLBACK: "false"
+    volumes:
+      # Accounts, lessons, uploads and rendered video must outlive the container.
+      - vidyasaathi-data:/app/data
+      - vidyasaathi-chroma:/app/chroma_db
+    restart: unless-stopped
+
+volumes:
+  vidyasaathi-data:
+  vidyasaathi-chroma:
