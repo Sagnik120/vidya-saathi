@@ -1,12 +1,14 @@
-"""SQLite engine, session factory, and schema bootstrap for VidyaSaathi."""
+"""Database engine (SQLite locally, Neon Postgres in production), session factory
+and schema bootstrap for VidyaSaathi."""
 import logging
 import os
 from pathlib import Path
-from typing import Generator
+from typing import Generator, Optional
 
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, TypeDecorator, create_engine, event
+from sqlalchemy import DateTime, String, TypeDecorator, create_engine, event, inspect
+from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from modules.backend.src.config import settings
@@ -38,48 +40,113 @@ class UTCDateTime(TypeDecorator):
         return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
 
 
+def _int_env(key: str, default: int) -> int:
+    try:
+        return int(os.getenv(key, str(default)))
+    except ValueError:
+        return default
+
+
+@compiles(String, "postgresql")
+def _pg_varchar(element, compiler, **kw):
+    """On Postgres, String(n) becomes an unbounded VARCHAR.
+
+    SQLite never enforced the declared lengths, so existing data and code paths
+    were written against "any length fits". Postgres would reject the first
+    over-long value with an error mid-lesson; unbounded VARCHAR keeps behaviour
+    identical (Postgres stores VARCHAR and TEXT the same way).
+    """
+    return "VARCHAR"
+
+
 class Base(DeclarativeBase):
     """Declarative base for all ORM models."""
     pass
 
 
-def _resolve_sqlite_path() -> Path:
+def _resolve_sqlite_path(raw: str) -> Path:
     """Resolve the on-disk SQLite file, creating its parent directory."""
-    raw = settings.database_url
-    if raw.startswith("sqlite:///"):
-        rel = raw[len("sqlite:///") :]
-        path = Path(rel)
-        if not path.is_absolute():
-            path = settings.project_root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        return path
-    raise ValueError(f"Only sqlite:/// URLs are supported, got {raw!r}")
+    rel = raw[len("sqlite:///") :]
+    path = Path(rel)
+    if not path.is_absolute():
+        path = settings.project_root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
 
 
-DB_PATH = _resolve_sqlite_path()
-DATABASE_URL = f"sqlite:///{DB_PATH}"
+def normalize_database_url(raw: str) -> str:
+    """Accept the URL forms Neon, Heroku and friends hand out.
 
-engine = create_engine(
-    DATABASE_URL,
-    connect_args={"check_same_thread": False, "timeout": 30},
-    pool_pre_ping=True,
-    echo=settings.sql_echo,
-)
-
-
-@event.listens_for(engine, "connect")
-def _configure_sqlite(dbapi_connection, _connection_record):
-    """Enable WAL + foreign keys on every new connection.
-
-    WAL lets the WebSocket teaching loop write progress while dashboard
-    reads happen concurrently, instead of hitting 'database is locked'.
+    `postgres://` and `postgresql://` are rewritten to the psycopg 3 driver, and
+    an explicit sslmode is added when missing: Neon refuses unencrypted
+    connections. Query parameters Neon puts in its connection string
+    (`sslmode`, `channel_binding`) are kept as they are.
     """
-    cursor = dbapi_connection.cursor()
-    cursor.execute("PRAGMA journal_mode=WAL")
-    cursor.execute("PRAGMA foreign_keys=ON")
-    cursor.execute("PRAGMA synchronous=NORMAL")
-    cursor.execute("PRAGMA busy_timeout=30000")
-    cursor.close()
+    raw = (raw or "").strip()
+    if raw.startswith("postgres://"):
+        raw = "postgresql://" + raw[len("postgres://"):]
+    if raw.startswith("postgresql://"):
+        raw = "postgresql+psycopg://" + raw[len("postgresql://"):]
+    if raw.startswith("postgresql+") and "sslmode=" not in raw:
+        host = raw.split("@", 1)[-1].split("/", 1)[0]
+        if host and not host.startswith(("localhost", "127.0.0.1", "db:", "postgres:")):
+            raw += ("&" if "?" in raw else "?") + "sslmode=require"
+    return raw
+
+
+_RAW_URL = settings.database_url
+IS_SQLITE = _RAW_URL.strip().startswith("sqlite:///")
+IS_POSTGRES = _RAW_URL.strip().startswith(("postgres://", "postgresql"))
+if not (IS_SQLITE or IS_POSTGRES):
+    raise ValueError(f"DATABASE_URL must be sqlite:/// or postgresql://, got scheme {_RAW_URL.split(':', 1)[0]!r}")
+
+if IS_SQLITE:
+    DB_PATH: Optional[Path] = _resolve_sqlite_path(_RAW_URL.strip())
+    DATABASE_URL = f"sqlite:///{DB_PATH}"
+    engine = create_engine(
+        DATABASE_URL,
+        connect_args={"check_same_thread": False, "timeout": 30},
+        pool_pre_ping=True,
+        echo=settings.sql_echo,
+    )
+
+    @event.listens_for(engine, "connect")
+    def _configure_sqlite(dbapi_connection, _connection_record):
+        """Enable WAL + foreign keys on every new connection.
+
+        WAL lets the WebSocket teaching loop write progress while dashboard
+        reads happen concurrently, instead of hitting 'database is locked'.
+        """
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.execute("PRAGMA synchronous=NORMAL")
+        cursor.execute("PRAGMA busy_timeout=30000")
+        cursor.close()
+else:
+    DB_PATH = None
+    DATABASE_URL = normalize_database_url(_RAW_URL)
+    # Neon scales compute to zero and closes idle connections, so every pooled
+    # connection is pinged before use and recycled well inside Neon's idle
+    # timeout. The pool stays small: Neon's own pooler (the "-pooler" host)
+    # multiplexes many app connections onto few Postgres backends.
+    engine = create_engine(
+        DATABASE_URL,
+        pool_pre_ping=True,
+        pool_recycle=_int_env("DB_POOL_RECYCLE_SEC", 280),
+        pool_size=_int_env("DB_POOL_SIZE", 5),
+        max_overflow=_int_env("DB_MAX_OVERFLOW", 5),
+        pool_timeout=30,
+        connect_args={"connect_timeout": 15, "application_name": settings.app_name},
+        echo=settings.sql_echo,
+    )
+
+
+def database_info() -> dict:
+    """Backend kind and host for the admin panel. Never includes credentials."""
+    url = engine.url
+    return {"dialect": engine.dialect.name, "host": url.host or "local file",
+            "database": (url.database or "").rsplit("/", 1)[-1], "neon": bool(url.host and "neon.tech" in url.host)}
 
 
 SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False, expire_on_commit=False)
@@ -107,11 +174,11 @@ def _add_missing_columns() -> None:
     from sqlalchemy import text
 
     with engine.begin() as conn:
+        insp = inspect(conn)
         for table in Base.metadata.sorted_tables:
-            existing = {
-                row[1]
-                for row in conn.execute(text(f"PRAGMA table_info('{table.name}')"))
-            }
+            if not insp.has_table(table.name):
+                continue  # create_all() will make the whole table
+            existing = {c["name"] for c in insp.get_columns(table.name)}
             if not existing:
                 continue  # create_all() will make the whole table
             for column in table.columns:

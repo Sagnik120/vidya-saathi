@@ -628,3 +628,73 @@ class SafetyReview(Base):
     reviewer_note: Mapped[Optional[str]] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
     reviewed_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime)
+
+
+class ChatMessage(Base):
+    """Short-term memory for Mor: one turn of a help-bot conversation.
+
+    Stored PII-redacted. Guests have a conversation id only (from their browser),
+    no user id, and their turns are pruned after a day.
+    """
+
+    __tablename__ = "chat_messages"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    conversation_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    user_id: Mapped[Optional[str]] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(10), nullable=False)  # user | bot
+    text_redacted: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    meta_json: Mapped[Optional[dict]] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False, index=True)
+
+
+class ChatMemory(Base):
+    """Long-term memory for Mor: durable, non-sensitive facts about a signed-in user
+    ("prefers Hindi", "is preparing for the science test"). Never PII."""
+
+    __tablename__ = "chat_memories"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(20), default="fact", nullable=False)  # fact | preference | goal
+    text: Mapped[str] = mapped_column(String(300), nullable=False)
+    hits: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False)
+    last_used_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime)
+
+
+class SecurityIncident(Base):
+    """A security-relevant event an admin must see (human in the loop): prompt
+    injection, attempts to extract secrets or other users' data, leaked output
+    caught by the output guardrail. Guests allowed (user_id null)."""
+
+    __tablename__ = "security_incidents"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    source: Mapped[str] = mapped_column(String(30), default="chatbot", nullable=False)
+    user_id: Mapped[Optional[str]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    client_key: Mapped[Optional[str]] = mapped_column(String(64))  # hashed IP for guests, never the raw address
+    kind: Mapped[str] = mapped_column(String(40), nullable=False)
+    severity: Mapped[str] = mapped_column(String(20), default="high", nullable=False)
+    layer: Mapped[str] = mapped_column(String(20), default="rules", nullable=False)
+    text_redacted: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="open", nullable=False, index=True)  # open | resolved | dismissed
+    reviewer_id: Mapped[Optional[str]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    reviewer_note: Mapped[Optional[str]] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False, index=True)
+    reviewed_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime)
+
+
+class TelemetryEvent(Base):
+    """Durable copy of mlops observability events (LLM calls, guardrail decisions,
+    rate-limit waits, chatbot turns) for the admin dashboard. Metadata only."""
+
+    __tablename__ = "telemetry_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(40), nullable=False)
+    ok: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    latency_ms: Mapped[Optional[float]] = mapped_column(Float)
+    attrs: Mapped[Optional[dict]] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False, index=True)
