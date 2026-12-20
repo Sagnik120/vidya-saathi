@@ -10,6 +10,7 @@ pydantic>=2.5.0
 
 # --- Database & auth ---
 sqlalchemy>=2.0.30
+psycopg[binary]>=3.2  # Neon / Postgres driver (DATABASE_URL=postgresql://...)
 bcrypt>=4.1.0
 pyjwt>=2.8.0
 email-validator>=2.1.0
@@ -27,8 +28,9 @@ huggingface_hub>=0.20.0
 scikit-learn>=1.3.0
 langdetect>=1.0.9
 
-# --- LLM orchestration ---
+# --- LLM orchestration & observability ---
 httpx>=0.27.0
+langsmith>=0.1.100  # tracing to LangSmith when LANGSMITH_API_KEY is set; no-op otherwise
 
 # --- Avatar, voice, visuals ---
 edge-tts>=7.4.2  # older clients are refused by the speech service (HTTP 403)
