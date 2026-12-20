@@ -60,6 +60,9 @@ It ships with a sample curriculum pack (CBSE & ICSE, Grades 6–10: ~560 chapter
 | 🗺️ **Course map** | The syllabus as a graph in learning order, every topic coloured *mastered / learning / fading / weak / open doubt*, with "you are here" | **Course map & plan** |
 | 📉 **Forgetting-aware mastery** | `mastery(t) = floor + (p − floor)·e^(−t/τ)`, `τ = 7 days × (1 + 0.7 × successes)`: practice slows forgetting | Map colours, "review in N days" |
 | 📅 **7-day study plan** | Misconceptions → weak topics → open doubts → fading topics → next new topic, with a spaced re-check 3 days later. Every task says why | **Course map & plan** |
+| 🧑‍🏫 **Ask Saathi (AI tutor), separate from Teacher chat** | A dedicated tutor page: pick where it searches (your lessons, and any of your library sources), ask, and every sentence carries a citation. Off-material questions are **declined, not invented**. Teacher chat is now its own page for humans | **Ask Saathi** · **Teacher chat** |
+| 📥 **My Library: bring your own material** | Add the **YouTube lecture** your teacher shared (timestamped transcript fetched automatically, or pasted), the **class slides** (PPTX/PDF), your **textbook** (PDF: page + section headings) or **notes**. Saathi cites them as *YouTube · 1:37*, *Slides · slide 7 · Newton's second law*, *Textbook · p. 3 · § 9.4* | **My library** → *Ask about this* |
+| 🎯 **Test review that tells you where to revise** | Every wrong answer in a class test shows the correct answer and **where to revise it**: play the YouTube lecture from the second, open the slide, open the textbook at the page | **Tests** → a submitted test |
 | 📚 **Better retrieval** | BM25 sparse scoring; Hindi questions over English notes are translated before search (Hindi nDCG@5 **0.08 → 0.86**) | [Evaluation](#-evaluation) |
 
 ---
@@ -600,6 +603,17 @@ These are created automatically on first start:
 📦 Upload any PDF, DOCX or PPTX in **New lesson → Upload document**. Doubts then cite the **page** of your file too.
 
 ---
+
+## 🎬 Ask Saathi demo (grounded tutor + My Library)
+
+```bash
+python scripts/seed_demo_library.py        # stocks demo@vidyasaathi.in: 2 YouTube lectures, slides, textbook, notes, a Science test
+python scripts/e2e_ask_saathi.py --base http://localhost:8000   # walks the whole demo through the API, prints every citation
+```
+
+Demo path: **My library** (show the sources and *What Saathi read*) → **Ask Saathi** → *"What does Newton's second law say?"* → click **[1]** / **Play from 1:37** / **Open slide 7** / **Open p. 3** → ask *"Explain photosynthesis"* (declined honestly) → **Tests → Laws of Motion: quick check** → answer A everywhere → each wrong answer shows **Revise the right answer here**.
+
+The tutor calls **no hosted model** by default (no Gemini or Groq quota is used): answers are composed from the cited passages themselves. Set `SAATHI_TUTOR_LLM=on` to let an LLM write the prose; its citations are still checked by code. Transcripts used by the seed are cached in `data/demo_library/`, so the demo also runs offline.
 
 ## 🧪 Testing
 
