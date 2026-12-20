@@ -17,6 +17,8 @@ import dynamic from "next/dynamic";
 const tabLoading = () => <Skeleton className="h-96 w-full rounded-[var(--radius)]" />;
 const DoubtManager = dynamic(() => import("@/components/school/doubt-manager").then((m) => m.DoubtManager), { loading: tabLoading });
 const StudentsDesk = dynamic(() => import("@/components/school/teacher-desk").then((m) => m.StudentsDesk), { loading: tabLoading });
+const LiveClassrooms = dynamic(() => import("@/components/school/live-and-inbox").then((m) => m.LiveClassrooms), { loading: tabLoading });
+const MentorInbox = dynamic(() => import("@/components/school/live-and-inbox").then((m) => m.MentorInbox), { loading: tabLoading });
 const TestsDesk = dynamic(() => import("@/components/school/teacher-desk").then((m) => m.TestsDesk), { loading: tabLoading });
 import { TEACHER_TABS, type TeacherTab } from "@/lib/staff";
 import { cn, EASE } from "@/lib/utils";
@@ -70,6 +72,8 @@ export default function TeacherPage() {
           )}
           {tab === "home" && <Home go={setTab} />}
           {tab === "doubts" && <DoubtManager />}
+          {tab === "live" && <LiveClassrooms />}
+          {tab === "escalations" && <MentorInbox />}
           {tab === "students" && <StudentsDesk />}
           {tab === "tests" && <TestsDesk />}
         </motion.div>

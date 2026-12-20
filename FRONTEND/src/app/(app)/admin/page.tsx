@@ -3,26 +3,27 @@
 import { useDeferredValue, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
-import { Activity, AlertTriangle, BookOpen, Brain, Clock, Cpu, Gauge, Hand, Mail, MailX, Radio, Server, ShieldAlert, Sparkles, Users, Video, X } from "lucide-react";
+import { Activity, AlertTriangle, BookOpen, Clock, Cpu, Gauge, Hand, Radio, Server, ShieldAlert, Users, Video, X } from "lucide-react";
 import { api, ApiError } from "@/core/api";
 import type { AdminLearners, SafetyItem } from "@/core/types";
 import { useAuth } from "@/providers/auth";
 import { useI18n } from "@/providers/i18n";
 import type { MessageKey } from "@/core/i18n";
 import { Avatar } from "@/components/brand/avatar";
-import { Badge, Card, Ring, Skeleton } from "@/components/ui/primitives";
+import { Badge, Card, Skeleton } from "@/components/ui/primitives";
 import { GlassSearch } from "@/components/ui/glass-search";
+import { LoadError } from "@/components/ui/load-error";
 import { CountUp } from "@/components/motion/reveal";
 import { LessonRow } from "@/components/lesson/lesson-row";
 import { Legend, TimeChart } from "@/components/charts/charts";
 import { relativeDays } from "@/lib/lesson";
 import { cn, EASE } from "@/lib/utils";
-import { tabsFor, type StaffTab } from "@/lib/staff";
+import { ADMIN_HIDDEN_TABS, tabsFor, type StaffTab } from "@/lib/staff";
 import { useRouter, useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 
+const AiMetrics = dynamic(() => import("@/components/admin/ai-metrics").then((m) => m.AiMetrics), { loading: () => <Skeleton className="h-96 w-full" /> });
 const DoubtManager = dynamic(() => import("@/components/school/doubt-manager").then((m) => m.DoubtManager), { loading: () => <Skeleton className="h-96 w-full" /> });
-const TeachersDirectory = dynamic(() => import("@/components/school/teacher-desk").then((m) => m.TeachersDirectory), { loading: () => <Skeleton className="h-64 w-full" /> });
 
 type Tab = StaffTab;
 
@@ -33,14 +34,14 @@ export default function AdminPage() {
   const params = useSearchParams();
   const tabs = tabsFor(user);
   const asked = params.get("tab") as Tab | null;
-  const tab: Tab = tabs.some((x) => x.v === asked) ? asked! : "overview";
+  const all = [...tabs, ...ADMIN_HIDDEN_TABS];
+  const tab: Tab = all.some((x) => x.v === asked) ? asked! : "overview";
   const setTab = (v: Tab) => router.replace(`/admin?tab=${v}`, { scroll: false });
   const overview = useQuery({ queryKey: ["admin", "overview", 14], queryFn: () => api.admin.overview(14), refetchInterval: 15000, retry: false });
   const forbidden = overview.error instanceof ApiError && overview.error.status === 403;
   if (forbidden || (user && user.role !== "admin" && user.role !== "teacher" && overview.isError)) {
     return <div className="grid min-h-[60vh] place-items-center text-center"><div><ShieldAlert className="mx-auto h-10 w-10 text-rose" /><p className="mt-3 text-ink-2">{t("admin.forbidden")}</p></div></div>;
   }
-  const o = overview.data;
   return (
     <div className="mx-auto max-w-7xl px-5 py-8 lg:px-10 lg:py-10">
       <header className="flex flex-wrap items-end justify-between gap-4">
@@ -57,8 +58,6 @@ export default function AdminPage() {
             <button key={x.v} onClick={() => setTab(x.v)} className={cn("relative flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium transition-colors", tab === x.v ? "text-white" : "text-ink-2 hover:text-ink")}>
               {tab === x.v && <motion.span layoutId="admin-tab" className="absolute inset-0 rounded-xl bg-ink" transition={{ type: "spring", stiffness: 450, damping: 34 }} />}
               <span className="relative">{x.icon}</span><span className="relative">{t(x.k)}</span>
-              {x.v === "escalations" && (o?.open_escalations ?? 0) > 0 && <span className="relative rounded-full bg-marigold px-1.5 text-[0.65rem] font-bold text-ink">{o!.open_escalations}</span>}
-              {x.v === "live" && (o?.live_now ?? 0) > 0 && <span className="relative h-1.5 w-1.5 animate-pulse rounded-full bg-sage" />}
             </button>
           ))}
         </div>
@@ -66,16 +65,14 @@ export default function AdminPage() {
 
       <AnimatePresence mode="wait">
         <motion.div key={tab} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.3, ease: EASE }} className="mt-6 lg:mt-10">
-          <h2 className="hidden items-center gap-2 font-display text-3xl text-ink lg:flex">{tabs.find((x) => x.v === tab)?.icon}{t(tabs.find((x) => x.v === tab)!.k)}</h2>
+          <h2 className="hidden items-center gap-2 font-display text-3xl text-ink lg:flex">{all.find((x) => x.v === tab)?.icon}{t(all.find((x) => x.v === tab)!.k)}</h2>
           <p className="mb-6 mt-1 max-w-3xl text-sm text-ink-3">{t(`admin.desc.${tab}` as MessageKey)}</p>
           {tab === "doubts" && <DoubtManager />}
-          {tab === "teachers" && <TeachersDirectory />}
           {tab === "overview" && <Overview />}
-          {tab === "live" && <Live />}
-          {tab === "escalations" && <Escalations />}
           {tab === "safety" && <Safety />}
           {tab === "insights" && <Insights />}
           {tab === "quality" && <Quality />}
+          {tab === "ai" && <AiMetrics />}
           {tab === "pipeline" && <Pipeline />}
           {tab === "learners" && <Learners />}
         </motion.div>
@@ -208,80 +205,6 @@ function Overview() {
   );
 }
 
-function Live() {
-  const { t, n } = useI18n();
-  const q = useQuery({ queryKey: ["admin", "live"], queryFn: api.admin.live, refetchInterval: 5000 });
-  if (!q.data) return <Loading />;
-  if (!q.data.sessions.length) return <Card className="grid place-items-center px-6 py-16 text-center text-ink-3"><Radio className="h-8 w-8" /><p className="mt-3">{t("admin.noLive")}</p></Card>;
-  return (
-    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-      <AnimatePresence>
-        {q.data.sessions.map((s) => (
-          <motion.div key={s.lesson_id} layout initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.96 }}>
-            <Card className="relative overflow-hidden p-5">
-              <span className="absolute right-4 top-4 flex items-center gap-1.5 text-xs font-semibold text-sage"><span className="h-2 w-2 animate-pulse rounded-full bg-sage" />{s.fsm_state}</span>
-              <p className="pr-20 font-medium text-ink">{s.learner}</p>
-              <p className="mt-0.5 truncate text-sm text-ink-2">{s.title}</p>
-              {s.concept && <Badge tone="sky" className="mt-3">{s.concept}</Badge>}
-              <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-paper-3"><motion.div className="h-full bg-sky-600" animate={{ width: `${s.progress_pct}%` }} /></div>
-              <p className="mt-2 text-xs text-ink-3">{t("admin.connectedFor", { n: n(Math.round(s.connected_for_sec / 60)) })}</p>
-            </Card>
-          </motion.div>
-        ))}
-      </AnimatePresence>
-    </div>
-  );
-}
-
-function Escalations() {
-  const { t, n } = useI18n();
-  const [status, setStatus] = useState<string>("open");
-  const q = useQuery({ queryKey: ["admin", "esc", status], queryFn: () => api.admin.escalations(status === "all" ? undefined : status), refetchInterval: 10000 });
-  const statuses = ["open", "continued", "resolved", "all"];
-  return (
-    <div>
-      <div className="flex flex-wrap gap-2">
-        {statuses.map((s) => (
-          <button key={s} onClick={() => setStatus(s)} className={cn("rounded-full border px-3 py-1 text-sm", status === s ? "border-ink bg-ink text-white" : "border-line bg-surface text-ink-2")}>
-            {s === "all" ? t("admin.all") : t(`admin.esc.${s}` as MessageKey)}{q.data?.counts?.[s] != null && q.data.counts[s] > 0 && <span className="ml-1.5 opacity-70">{n(q.data.counts[s])}</span>}
-          </button>
-        ))}
-      </div>
-      {!q.data ? <div className="mt-4"><Loading /></div> : q.data.escalations.length === 0 ? (
-        <Card className="mt-4 px-6 py-14 text-center text-ink-3">{t("admin.noEsc")}</Card>
-      ) : (
-        <div className="mt-4 space-y-3">
-          {q.data.escalations.map((e) => (
-            <Card key={e.id} className={cn("p-5", e.needs_mentor && "border-marigold-200")}>
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <p className="font-medium text-ink">{e.learner} <span className="text-sm font-normal text-ink-3">· {e.learner_email}</span></p>
-                  <p className="text-sm text-ink-2">{e.lesson_title} → <span className="font-medium">{e.concept}</span></p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone={e.needs_mentor ? "marigold" : e.status === "resolved" ? "sage" : "neutral"} dot>{t(`admin.esc.${e.needs_mentor ? "open" : e.status}` as MessageKey)}</Badge>
-                  {e.learner_moved_on && e.needs_mentor && <Badge tone="neutral">{t("admin.movedOn")}</Badge>}
-                  <Badge tone={e.mentor_notified ? "sky" : "rose"}>{e.mentor_notified ? <Mail className="h-3 w-3" /> : <MailX className="h-3 w-3" />}{t(e.mentor_notified ? "admin.mentorEmailed" : "admin.noMentor")}</Badge>
-                </div>
-              </div>
-              <div className="mt-3 flex flex-wrap gap-4 text-xs text-ink-3">
-                <span className="flex items-center gap-1"><AlertTriangle className="h-3.5 w-3.5 text-rose" />{t("admin.wrongAnswers", { n: n(e.wrong_answers) })}</span>
-                <span className="flex items-center gap-1"><Clock className="h-3.5 w-3.5" />{t("admin.minutesOpen", { n: n(Math.round(e.minutes_open)) })}</span>
-              </div>
-              {e.last_question && (
-                <div className="mt-3 rounded-2xl bg-paper-2 p-3 text-sm">
-                  <p className="text-ink">{e.last_question}</p>
-                  {e.last_answer && <p className="mt-1 text-ink-2"><span className="text-ink-3">{t("admin.lastAnswer")}: </span>{e.last_answer}</p>}
-                </div>
-              )}
-            </Card>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function Insights() {
   const { t, n } = useI18n();
   const q = useQuery({ queryKey: ["admin", "insights"], queryFn: api.admin.insights });
@@ -358,10 +281,10 @@ function Quality() {
       <Card className="p-6">
         <h2 className="font-display text-2xl">{t("admin.llm")}</h2>
         <div className="mt-4 flex items-center gap-3">
-          <span className={cn("grid h-12 w-12 place-items-center rounded-2xl text-white", d.llm.live && !d.llm.cooldown_active ? "bg-sage" : "bg-amber")}><Cpu className="h-6 w-6" /></span>
-          <div><p className="font-semibold">{d.llm.live && !d.llm.cooldown_active ? t("admin.liveModel") : t("admin.offlineModel")}</p><p className="text-sm text-ink-3">{d.llm.model}</p></div>
+          <span className={cn("grid h-12 w-12 place-items-center rounded-2xl text-white", d.llm.live && (!d.llm.cooldown_active || d.llm.fallback) ? "bg-sage" : "bg-amber")}><Cpu className="h-6 w-6" /></span>
+          <div><p className="font-semibold">{d.llm.live && (!d.llm.cooldown_active || d.llm.fallback) ? t("admin.liveModel") : t("admin.offlineModel")}</p><p className="text-sm text-ink-3">{d.llm.model}</p></div>
         </div>
-        {d.llm.cooldown_active && <p className="mt-3 text-sm text-amber">{t("admin.cooldown", { n: n(Math.round(d.llm.cooldown_remaining_sec)) })}</p>}
+        {d.llm.cooldown_active && <p className="mt-3 text-sm text-amber">{d.llm.fallback ? `Gemini paused ${n(Math.round(d.llm.cooldown_remaining_sec))}s — Groq is answering` : t("admin.cooldown", { n: n(Math.round(d.llm.cooldown_remaining_sec)) })}</p>}
         <p className="mt-6 text-sm text-ink-3">{t("admin.explanations")}</p><p className="font-display text-4xl">{n(d.explanations)}</p>
         {d.script_words_vs_target != null && <><p className="mt-3 text-sm text-ink-3">{t("admin.scriptLen")}</p><p className="font-display text-4xl">{n(Math.round(d.script_words_vs_target * 100))}%</p></>}
       </Card>
@@ -393,28 +316,77 @@ function Pipeline() {
 }
 
 function Learners() {
-  const { t } = useI18n();
-  const [view, setView] = useState<"learners" | "staff">("learners");
+  const { lang } = useI18n();
+  const hi = lang === "hi";
+  const params = useSearchParams();
+  const first = params.get("view");
+  const [view, setView] = useState<"students" | "teachers" | "admins">(first === "teachers" || first === "admins" ? first : "students");
+  const labels = { students: hi ? "छात्र" : "Students", teachers: hi ? "शिक्षक" : "Teachers", admins: hi ? "एडमिन" : "Admins" };
   return (
     <div>
       <div className="mb-4 flex gap-2">
-        {(["learners", "staff"] as const).map((v) => (
+        {(["students", "teachers", "admins"] as const).map((v) => (
           <button key={v} onClick={() => setView(v)} className={cn("rounded-full border px-3 py-1 text-sm", view === v ? "border-ink bg-ink text-white" : "border-line bg-surface text-ink-2")}>
-            {t(v === "learners" ? "admin.learners" : "admin.staffList")}
+            {labels[v]}
           </button>
         ))}
       </div>
-      {view === "learners" ? <LearnerList /> : <StaffList />}
+      {view === "students" ? <LearnerList /> : view === "teachers" ? <TeacherList /> : <StaffList role="admin" />}
     </div>
   );
 }
 
-function StaffList() {
+function TeacherList() {
+  const { lang, n } = useI18n();
+  const hi = lang === "hi";
+  const [search, setSearch] = useState("");
+  const term = useDeferredValue(search.trim().toLowerCase());
+  const [open, setOpen] = useState<string | null>(null);
+  const q = useQuery({ queryKey: ["teacher-dir"], queryFn: api.teacher.directory });
+  const rows = (q.data?.teachers ?? []).filter((x) => !term || x.full_name.toLowerCase().includes(term) || (x.email ?? "").toLowerCase().includes(term));
+  return (
+    <div>
+      <GlassSearch value={search} onChange={setSearch} placeholder={hi ? "शिक्षक खोजें" : "Search teachers"} />
+      {!q.data ? <Skeleton className="mt-4 h-48 w-full" /> : rows.length === 0 ? (
+        <Card className="mt-4 p-8 text-center text-sm text-ink-3">{hi ? "कोई शिक्षक नहीं मिला।" : "No teachers found. They sign up from the staff page with the access code."}</Card>
+      ) : (
+        <Card className="mt-4 overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-sm">
+              <thead className="bg-paper-2 text-left text-xs uppercase tracking-wider text-ink-3">
+                <tr><th className="px-4 py-3">{hi ? "शिक्षक" : "Teacher"}</th><th className="px-4 py-3">{hi ? "पढ़ाते हैं" : "Teaches"}</th><th className="px-4 py-3">{hi ? "छात्र" : "Students"}</th><th className="px-4 py-3">{hi ? "मेंटी" : "Mentees"}</th></tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {rows.map((x) => (
+                  <tr key={x.id} onClick={() => setOpen(x.id)} className="cursor-pointer transition-colors hover:bg-sky-50/50">
+                    <td className="px-4 py-3"><div className="flex items-center gap-3"><Avatar user={x} size={34} /><div><p className="font-medium">{x.full_name}</p><p className="text-xs text-ink-3">{x.email}</p></div></div></td>
+                    <td className="px-4 py-3"><div className="flex flex-wrap gap-1">
+                      {x.teaching.slice(0, 3).map((c) => <Badge key={`${c.board}${c.grade}${c.subject}`} tone="sky">{c.subject} · {c.board} {c.grade}</Badge>)}
+                      {x.teaching.length > 3 && <Badge tone="neutral">+{n(x.teaching.length - 3)}</Badge>}
+                      {!x.teaching.length && <span className="text-xs text-ink-3">{hi ? "प्रोफ़ाइल अधूरी" : "Profile not set"}</span>}
+                    </div></td>
+                    <td className="px-4 py-3 tabular-nums">{n(x.students)}</td>
+                    <td className="px-4 py-3 tabular-nums">{n(x.mentees)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+      <StaffDrawer id={open} onClose={() => setOpen(null)} />
+    </div>
+  );
+}
+
+function StaffList({ role }: { role: "admin" | "teacher" }) {
   const { t, lang } = useI18n();
   const [search, setSearch] = useState("");
   const term = useDeferredValue(search.trim());
+  const [open, setOpen] = useState<string | null>(null);
   const q = useQuery({ queryKey: ["admin", "staff", term], queryFn: () => api.admin.staff(term || undefined) });
   const fmt = new Intl.DateTimeFormat(lang === "hi" ? "hi-IN" : "en-IN", { day: "numeric", month: "short", year: "numeric" });
+  const rows = (q.data?.staff ?? []).filter((s) => s.role === role);
   return (
     <div>
       <GlassSearch value={search} onChange={setSearch} placeholder={t("admin.searchStaff")} />
@@ -425,8 +397,8 @@ function StaffList() {
               <tr><th className="px-4 py-3">{t("admin.staffList")}</th><th className="px-4 py-3">{t("staff.role")}</th><th className="px-4 py-3">{t("admin.joined")}</th></tr>
             </thead>
             <tbody className="divide-y divide-line">
-              {(q.data?.staff ?? []).map((s) => (
-                <tr key={s.id}>
+              {rows.map((s) => (
+                <tr key={s.id} onClick={() => setOpen(s.id)} className="cursor-pointer transition-colors hover:bg-sky-50/50">
                   <td className="px-4 py-3"><div className="flex items-center gap-3"><Avatar user={s} size={34} /><div><p className="font-medium">{s.full_name}</p><p className="text-xs text-ink-3">{s.email}</p></div></div></td>
                   <td className="px-4 py-3"><Badge tone={s.role === "admin" ? "sky" : "sage"}>{t(s.role === "admin" ? "staff.admin" : "staff.teacher")}</Badge></td>
                   <td className="px-4 py-3 text-ink-3">{fmt.format(new Date(s.created_at))}</td>
@@ -436,7 +408,131 @@ function StaffList() {
           </table>
         </div>
       </Card>
+      <StaffDrawer id={open} onClose={() => setOpen(null)} />
     </div>
+  );
+}
+
+/* -- profile side panel, shared by students and staff ------------------ */
+
+function Drawer({ open, onClose, children }: { open: boolean; onClose: () => void; children: React.ReactNode }) {
+  const { t } = useI18n();
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div className="fixed inset-0 z-[70]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+          <div className="absolute inset-0 bg-ink/30 backdrop-blur-[2px]" onClick={onClose} />
+          <motion.aside initial={{ x: "100%" }} animate={{ x: 0 }} exit={{ x: "100%" }} transition={{ type: "spring", stiffness: 300, damping: 34 }}
+            className="absolute inset-y-0 right-0 w-full max-w-lg overflow-y-auto bg-paper p-6 shadow-[var(--shadow-lift)]" role="dialog" aria-modal="true">
+            <button onClick={onClose} className="absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-xl hover:bg-paper-2" aria-label={t("common.close")}><X className="h-5 w-5" /></button>
+            {children}
+          </motion.aside>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+function Facts({ rows }: { rows: Array<[string, React.ReactNode]> }) {
+  return (
+    <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 rounded-2xl border border-line bg-surface p-4 text-sm">
+      {rows.map(([k, v]) => (
+        <div key={k} className="min-w-0"><dt className="text-[0.7rem] uppercase tracking-wider text-ink-3">{k}</dt><dd className="mt-0.5 truncate text-ink">{v || "—"}</dd></div>
+      ))}
+    </dl>
+  );
+}
+
+function MiniStat({ value, label }: { value: React.ReactNode; label: string }) {
+  return <Card className="p-3 text-center"><p className="font-display text-3xl">{value}</p><p className="text-[0.7rem] text-ink-3">{label}</p></Card>;
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return <><p className="mt-6 text-sm font-semibold text-ink">{title}</p><div className="mt-2">{children}</div></>;
+}
+
+function useDates() {
+  const { lang } = useI18n();
+  const fmt = new Intl.DateTimeFormat(lang === "hi" ? "hi-IN" : "en-IN", { day: "numeric", month: "short", year: "numeric" });
+  return (iso?: string | null) => (iso ? fmt.format(new Date(iso)) : "");
+}
+
+const LANG_NAME: Record<string, string> = { en: "English", hi: "हिन्दी" };
+
+function StaffDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
+  const { n, lang } = useI18n();
+  const hi = lang === "hi";
+  const date = useDates();
+  const q = useQuery({ queryKey: ["admin", "staff-member", id], queryFn: () => api.admin.staffMember(id!), enabled: !!id });
+  const d = q.data;
+  return (
+    <Drawer open={!!id} onClose={onClose}>
+      {q.isError ? <LoadError className="mt-10" error={q.error} onRetry={() => void q.refetch()} /> : !d ? <Skeleton className="mt-10 h-60 rounded-2xl" /> : (
+        <>
+          <div className="flex items-center gap-4 pr-10">
+            <Avatar user={d} size={64} />
+            <div className="min-w-0">
+              <p className="truncate font-display text-3xl">{d.full_name}</p>
+              <p className="truncate text-sm text-ink-3">{d.email}</p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                <Badge tone={d.role === "admin" ? "sky" : "sage"}>{d.role === "admin" ? (hi ? "एडमिन" : "Admin") : (hi ? "शिक्षक" : "Teacher")}</Badge>
+                {!d.verified && <Badge tone="marigold">{hi ? "ईमेल सत्यापित नहीं" : "Email not verified"}</Badge>}
+                {!d.active && <Badge tone="rose">{hi ? "निष्क्रिय" : "Deactivated"}</Badge>}
+              </div>
+            </div>
+          </div>
+          <Facts rows={[
+            [hi ? "जुड़े" : "Joined", date(d.joined)],
+            [hi ? "आख़िरी लॉगिन" : "Last sign-in", d.last_login ? relativeDays(d.last_login, lang) : (hi ? "कभी नहीं" : "Never")],
+            [hi ? "भाषा" : "Language", LANG_NAME[d.language] ?? d.language],
+            ...(d.role === "teacher" ? [[hi ? "कक्षा शिक्षक" : "Class teacher of", d.class_teacher_of?.join(", ")] as [string, React.ReactNode]] : []),
+          ]} />
+          {d.role === "teacher" ? (
+            <>
+              <div className="mt-5 grid grid-cols-3 gap-3">
+                <MiniStat value={n(d.students ?? 0)} label={hi ? "छात्र" : "Students"} />
+                <MiniStat value={n(d.doubts?.answered ?? 0)} label={hi ? "डाउट हल किए" : "Doubts answered"} />
+                <MiniStat value={n(d.tests?.count ?? 0)} label={hi ? "टेस्ट बनाए" : "Tests created"} />
+              </div>
+              <div className="mt-3 flex flex-wrap gap-1.5 text-xs">
+                {(d.doubts?.waiting ?? 0) > 0 && <Badge tone="marigold">{n(d.doubts!.waiting)} {hi ? "डाउट इंतज़ार में" : "doubts waiting"}</Badge>}
+                {(d.open_escalations ?? 0) > 0 && <Badge tone="marigold"><Hand className="h-3 w-3" />{n(d.open_escalations!)} {hi ? "रुके पाठ" : "paused lessons"}</Badge>}
+                {d.tests?.avg_pct != null && <Badge tone="sky">{hi ? "टेस्ट औसत" : "Test average"} {n(d.tests.avg_pct)}% · {n(d.tests.attempts)} {hi ? "प्रयास" : "attempts"}</Badge>}
+                <Badge tone="neutral">{n(d.mentees ?? 0)} {hi ? "मेंटी" : "mentees"}</Badge>
+              </div>
+              <Section title={hi ? "पढ़ाते हैं" : "Teaches"}>
+                {d.teaching?.length ? <div className="flex flex-wrap gap-1.5">{d.teaching.map((c) => <Badge key={`${c.board}${c.grade}${c.subject}`} tone="sky">{c.subject} · {c.board} {c.grade}</Badge>)}</div>
+                  : <p className="text-sm text-ink-3">{hi ? "अभी टीचिंग प्रोफ़ाइल नहीं भरी।" : "Hasn't set a teaching profile yet."}</p>}
+              </Section>
+              {!!d.recent_doubts?.length && (
+                <Section title={hi ? "हाल के डाउट" : "Recent doubts"}>
+                  <div className="divide-y divide-line rounded-2xl border border-line bg-surface">
+                    {d.recent_doubts.map((x) => (
+                      <div key={x.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                        <div className="min-w-0"><p className="truncate text-ink">{x.topic || x.subject || "—"}</p><p className="truncate text-xs text-ink-3">{x.student}{x.subject ? ` · ${x.subject}` : ""}</p></div>
+                        <Badge tone={x.status === "resolved" ? "sage" : x.status === "escalated" ? "marigold" : "neutral"}>{x.status}</Badge>
+                      </div>
+                    ))}
+                  </div>
+                </Section>
+              )}
+              {!!d.student_list?.length && (
+                <Section title={`${hi ? "छात्र" : "Students"} (${n(d.students ?? 0)})`}>
+                  <div className="flex flex-wrap gap-1.5">
+                    {d.student_list.map((s) => <Badge key={s.id} tone={s.is_mentor ? "marigold" : "neutral"}>{s.full_name}{s.grade ? ` · ${s.grade}` : ""}</Badge>)}
+                  </div>
+                </Section>
+              )}
+            </>
+          ) : (
+            <div className="mt-5 grid grid-cols-2 gap-3">
+              <MiniStat value={n(d.safety_decisions ?? 0)} label={hi ? "सुरक्षा निर्णय" : "Safety reviews decided"} />
+              <MiniStat value={d.verified ? "✓" : "—"} label={hi ? "सत्यापित" : "Verified"} />
+            </div>
+          )}
+        </>
+      )}
+    </Drawer>
   );
 }
 
@@ -475,35 +571,72 @@ function LearnerList() {
 }
 
 function LearnerDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
-  const { t, n } = useI18n();
+  const { t, n, lang } = useI18n();
+  const hi = lang === "hi";
+  const date = useDates();
   const q = useQuery({ queryKey: ["admin", "learner", id], queryFn: () => api.admin.learner(id!), enabled: !!id });
   const d = q.data;
+  const p = d?.profile;
   return (
-    <AnimatePresence>
-      {id && (
-        <motion.div className="fixed inset-0 z-[70]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-          <div className="absolute inset-0 bg-ink/30 backdrop-blur-[2px]" onClick={onClose} />
-          <motion.aside initial={{ x: "100%" }} animate={{ x: 0 }} exit={{ x: "100%" }} transition={{ type: "spring", stiffness: 300, damping: 34 }}
-            className="absolute inset-y-0 right-0 w-full max-w-lg overflow-y-auto bg-paper p-6 shadow-[var(--shadow-lift)]" role="dialog" aria-modal="true">
-            <button onClick={onClose} className="absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-xl hover:bg-paper-2" aria-label={t("common.close")}><X className="h-5 w-5" /></button>
-            {!d ? <Skeleton className="mt-10 h-60 rounded-2xl" /> : (
-              <>
-                <div className="flex items-center gap-4"><Avatar user={d.learner as AdminLearners["learners"][number]} size={64} /><div><p className="font-display text-3xl">{d.learner.full_name}</p><p className="text-sm text-ink-3">{d.learner.email}{d.learner.grade ? ` · ${d.learner.grade}` : ""}</p></div></div>
-                <div className="mt-6 grid grid-cols-3 gap-3 text-center">
-                  {[[d.learner.completed, t("admin.completed")], [Math.round(d.learner.accuracy_pct), t("admin.accuracy")], [d.practice_attempts, t("admin.practiceAttempts")]].map(([v, l]) => (
-                    <Card key={l as string} className="p-3"><p className="font-display text-3xl">{n(v as number)}</p><p className="text-[0.7rem] text-ink-3">{l}</p></Card>
-                  ))}
-                </div>
-                {d.weak_concepts.length > 0 && <><p className="mt-6 text-sm font-semibold text-marigold-600">{t("dash.weak")}</p><div className="mt-2 flex flex-wrap gap-1.5">{d.weak_concepts.map((c) => <Badge key={c} tone="marigold">{c}</Badge>)}</div></>}
-                {d.strong_concepts.length > 0 && <><p className="mt-4 text-sm font-semibold text-sage">{t("dash.strong")}</p><div className="mt-2 flex flex-wrap gap-1.5">{d.strong_concepts.map((c) => <Badge key={c} tone="sage">{c}</Badge>)}</div></>}
-                <p className="mt-6 text-sm font-semibold">{t("admin.learnerLessons")}</p>
-                <div className="mt-2 divide-y divide-line rounded-2xl border border-line bg-surface">{d.lessons.map((l) => <div key={l.id} className="pointer-events-none"><LessonRow lesson={l} /></div>)}</div>
-              </>
-            )}
-          </motion.aside>
-        </motion.div>
+    <Drawer open={!!id} onClose={onClose}>
+      {q.isError ? <LoadError className="mt-10" error={q.error} onRetry={() => void q.refetch()} /> : !d ? <Skeleton className="mt-10 h-60 rounded-2xl" /> : (
+        <>
+          <div className="flex items-center gap-4 pr-10">
+            <Avatar user={d.learner as AdminLearners["learners"][number]} size={64} />
+            <div className="min-w-0">
+              <p className="truncate font-display text-3xl">{d.learner.full_name}</p>
+              <p className="truncate text-sm text-ink-3">{d.learner.email}</p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                <Badge tone="sage">{hi ? "छात्र" : "Student"}</Badge>
+                {p?.board && p.grade && <Badge tone="sky">{p.board} · {hi ? "कक्षा" : "Class"} {p.grade}</Badge>}
+                {p && !p.verified && <Badge tone="marigold">{hi ? "ईमेल सत्यापित नहीं" : "Email not verified"}</Badge>}
+                {d.learner.open_escalations > 0 && <Badge tone="marigold"><Hand className="h-3 w-3" />{n(d.learner.open_escalations)}</Badge>}
+              </div>
+            </div>
+          </div>
+          {p && (
+            <Facts rows={[
+              [hi ? "जुड़े" : "Joined", date(p.joined)],
+              [hi ? "आख़िरी लॉगिन" : "Last sign-in", p.last_login ? relativeDays(p.last_login, lang) : (hi ? "कभी नहीं" : "Never")],
+              [hi ? "कक्षा शिक्षक" : "Class teacher", p.class_teacher?.name],
+              [hi ? "भाषा · स्तर" : "Language · level", `${LANG_NAME[p.language] ?? p.language} · ${p.level}`],
+            ]} />
+          )}
+          <div className="mt-5 grid grid-cols-3 gap-3">
+            <MiniStat value={`${n(p?.syllabus_pct ?? 0)}%`} label={hi ? "सिलेबस पूरा" : "Syllabus done"} />
+            <MiniStat value={`${n(Math.round(d.learner.accuracy_pct))}%`} label={t("admin.accuracy")} />
+            <MiniStat value={p?.tests.avg_pct != null ? `${n(p.tests.avg_pct)}%` : "—"} label={hi ? `टेस्ट औसत (${n(p?.tests.taken ?? 0)})` : `Test average (${n(p?.tests.taken ?? 0)})`} />
+          </div>
+          <div className="mt-3 grid grid-cols-3 gap-3">
+            <MiniStat value={`${n(d.learner.completed)}/${n(d.learner.lessons)}`} label={t("admin.completed")} />
+            <MiniStat value={n(d.practice_attempts)} label={t("admin.practiceAttempts")} />
+            <MiniStat value={`${n(p?.doubts.total ?? 0)}`} label={hi ? `डाउट (${n(p?.doubts.waiting ?? 0)} इंतज़ार में)` : `Doubts (${n(p?.doubts.waiting ?? 0)} waiting)`} />
+          </div>
+          {!!p?.subjects.length && (
+            <Section title={hi ? "विषय के अनुसार प्रगति" : "Progress by subject"}>
+              <div className="space-y-2 rounded-2xl border border-line bg-surface p-4">
+                {p.subjects.map((s) => {
+                  const pct = s.total ? Math.round((100 * s.done) / s.total) : 0;
+                  const who = p.teachers.find((x) => x.subject === s.name)?.teacher;
+                  return (
+                    <div key={s.name}>
+                      <div className="flex items-baseline justify-between gap-2 text-sm"><span className="truncate text-ink">{s.name}{who && <span className="text-xs text-ink-3"> · {who}</span>}</span><span className="tabular-nums text-xs text-ink-3">{n(s.done)}/{n(s.total)}</span></div>
+                      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-paper-3"><div className="h-full bg-sky-500" style={{ width: `${pct}%` }} /></div>
+                    </div>
+                  );
+                })}
+              </div>
+            </Section>
+          )}
+          {d.weak_concepts.length > 0 && <Section title={t("dash.weak")}><div className="flex flex-wrap gap-1.5">{d.weak_concepts.map((c) => <Badge key={c} tone="marigold">{c}</Badge>)}</div></Section>}
+          {d.strong_concepts.length > 0 && <Section title={t("dash.strong")}><div className="flex flex-wrap gap-1.5">{d.strong_concepts.map((c) => <Badge key={c} tone="sage">{c}</Badge>)}</div></Section>}
+          <Section title={t("admin.learnerLessons")}>
+            {d.lessons.length ? <div className="divide-y divide-line rounded-2xl border border-line bg-surface">{d.lessons.map((l) => <div key={l.id} className="pointer-events-none"><LessonRow lesson={l} /></div>)}</div>
+              : <p className="text-sm text-ink-3">{hi ? "अभी कोई पाठ नहीं।" : "No lessons yet."}</p>}
+          </Section>
+        </>
       )}
-    </AnimatePresence>
+    </Drawer>
   );
 }
 

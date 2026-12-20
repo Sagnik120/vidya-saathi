@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { SyllabusCard } from "@/components/school/syllabus-card";
 import { ReviewDueCard } from "@/components/lesson/spaced-review";
