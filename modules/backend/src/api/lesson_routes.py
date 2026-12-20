@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from modules.backend.src.config import settings
 from modules.backend.src.db.base import get_db
 from modules.backend.src.db.models import Document, Lesson, User, utcnow
-from modules.backend.src.deps import get_current_user
+from modules.backend.src.deps import get_current_user, lesson_create_limit, practice_limit, upload_limit
 from modules.backend.src.services import lesson_service
 from modules.backend.src.services.session_manager import session_manager
 from modules.backend.src.security import create_ws_ticket
@@ -90,7 +90,7 @@ def _owned_document(db: Session, document_id: str, user: User) -> Document:
 # Documents
 # --------------------------------------------------------------------------
 
-@router.post("/documents", status_code=status.HTTP_201_CREATED)
+@router.post("/documents", status_code=status.HTTP_201_CREATED, dependencies=[Depends(upload_limit)])
 async def upload_document(
     file: UploadFile = File(...),
     user: User = Depends(get_current_user),
@@ -250,7 +250,7 @@ def delete_document(
 # Lessons
 # --------------------------------------------------------------------------
 
-@router.post("", status_code=status.HTTP_201_CREATED)
+@router.post("", status_code=status.HTTP_201_CREATED, dependencies=[Depends(lesson_create_limit)])
 def create_lesson(
     payload: CreateLessonRequest,
     user: User = Depends(get_current_user),
@@ -592,7 +592,7 @@ async def skip_paused_concept(
     return _lesson_action(db, lesson, lambda: escalation_service.skip_concept(db, lesson))
 
 
-@router.post("/{lesson_id}/nodes/{node_id}/relearn")
+@router.post("/{lesson_id}/nodes/{node_id}/relearn", dependencies=[Depends(practice_limit)])
 async def relearn_concept(
     lesson_id: str,
     node_id: str,
@@ -624,7 +624,7 @@ def practice_questions(
             "questions": practice_service.practice_set(db, lesson, user.id)}
 
 
-@router.post("/{lesson_id}/practice/generate")
+@router.post("/{lesson_id}/practice/generate", dependencies=[Depends(practice_limit)])
 def generate_practice(
     lesson_id: str,
     user: User = Depends(get_current_user),
@@ -643,7 +643,7 @@ def generate_practice(
             "questions": practice_service.practice_set(db, lesson, user.id)}
 
 
-@router.post("/{lesson_id}/practice/{interaction_id}")
+@router.post("/{lesson_id}/practice/{interaction_id}", dependencies=[Depends(practice_limit)])
 def answer_practice_question(
     lesson_id: str,
     interaction_id: str,

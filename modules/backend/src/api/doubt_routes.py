@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from modules.backend.src.db.base import get_db
 from modules.backend.src.db.models import DoubtMessage, DoubtThread, Lesson, User, utcnow
-from modules.backend.src.deps import get_current_user
+from modules.backend.src.deps import get_current_user, doubt_limit
 from modules.backend.src.services import doubt_agents, school
 
 router = APIRouter(prefix="/doubts", tags=["doubts"])
@@ -192,7 +192,7 @@ class BulkIn(BaseModel):
     duration_min: int = Field(default=30, ge=10, le=180)
 
 
-@router.post("/bulk")
+@router.post("/bulk", dependencies=[Depends(doubt_limit)])
 def bulk_reply(payload: BulkIn, user: User = Depends(get_current_user), db: Session = Depends(get_db, scope="function")):
     """One answer — or one live class — for many students who asked the same thing."""
     if user.role not in ("teacher", "admin"):
@@ -235,7 +235,7 @@ class AskIn(BaseModel):
     lang: str = Field(default="en", max_length=10)
 
 
-@router.post("")
+@router.post("", dependencies=[Depends(doubt_limit)])
 def ask(payload: AskIn, user: User = Depends(get_current_user), db: Session = Depends(get_db, scope="function")):
     """A new doubt: stored, then answered by the doubt agents straight away."""
     lesson = db.get(Lesson, payload.lesson_id) if payload.lesson_id else None
@@ -266,7 +266,7 @@ class MessageIn(BaseModel):
     lang: str = Field(default="en", max_length=10)
 
 
-@router.post("/{thread_id}/messages")
+@router.post("/{thread_id}/messages", dependencies=[Depends(doubt_limit)])
 def post_message(thread_id: str, payload: MessageIn, user: User = Depends(get_current_user),
                  db: Session = Depends(get_db, scope="function")):
     t = _load(db, thread_id, user)
@@ -294,7 +294,7 @@ def post_message(thread_id: str, payload: MessageIn, user: User = Depends(get_cu
     return _thread(db, t)
 
 
-@router.post("/{thread_id}/confused")
+@router.post("/{thread_id}/confused", dependencies=[Depends(doubt_limit)])
 def still_confused(thread_id: str, lang: str = "en", user: User = Depends(get_current_user),
                    db: Session = Depends(get_db, scope="function")):
     """"Still don't get it": the agents try a simpler way; after the last try it goes to a teacher."""
@@ -444,7 +444,7 @@ class ChatIn(BaseModel):
     with_id: str
 
 
-@router.post("/chat")
+@router.post("/chat", dependencies=[Depends(doubt_limit)])
 def open_chat(payload: ChatIn, user: User = Depends(get_current_user), db: Session = Depends(get_db, scope="function")):
     """Open (or reuse) the live chat between a student and one of their teachers."""
     other = db.get(User, payload.with_id)
