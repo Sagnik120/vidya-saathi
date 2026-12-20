@@ -147,7 +147,11 @@ class EquationRenderer(BaseRenderer):
                 # Strip redundant 'Step X:' prefix if the user included it, since we add it ourselves
                 formatted = re.sub(r'^Step\s*\d+\s*:\s*', '', formatted, flags=re.IGNORECASE)
                 
-                if not _mathtext_ok(formatted):
+                if re.search(r"[\u0900-\u097F]", formatted):
+                    # Mathtext's fonts have no Devanagari; Hindi steps render as
+                    # plain text in the bundled board font, which does.
+                    formatted = to_plain_text(formatted) or formatted
+                elif not _mathtext_ok(formatted):
                     # One unparseable step used to sink the whole board into
                     # the raw-text fallback; show just this step as Unicode.
                     formatted = to_plain_text(formatted) or formatted
