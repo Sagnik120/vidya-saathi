@@ -28,7 +28,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
-from modules.guardrails.src import pii
+from modules.guardrails.src import pii, rules
 from modules.guardrails.src.llm_judge import LLMJudge, Verdict
 from modules.guardrails.src.normalize import canonical
 from modules.guardrails.src.policy import SEVERITY_RANK, load_policy
@@ -36,7 +36,7 @@ from modules.guardrails.src.semantic import CategoryScore, SemanticClassifier
 
 logger = logging.getLogger(__name__)
 
-SURFACES = ("lesson_topic", "document", "learner_message", "llm_output")
+SURFACES = ("lesson_topic", "document", "learner_message", "llm_output", "chatbot")
 
 # Probability bands for the semantic classifier. Calibration writes tuned values
 # per embedder (policy/calibration.json); these are the fallbacks; env overrides both.
@@ -51,6 +51,12 @@ _ACTIONS: Dict[str, Dict[str, str]] = {
     # Uploaded files and answers are data the prompts already fence off; flag for a human.
     "prompt_injection": {"document": "review", "learner_message": "allow_flagged"},
 }
+# The chatbot behaves like a lesson topic for every category, except that a
+# learner in distress gets support there too.
+for _cat, _m in _ACTIONS.items():
+    if "lesson_topic" in _m:
+        _m.setdefault("chatbot", _m["lesson_topic"])
+_ACTIONS["abusive_language"]["chatbot"] = "allow_flagged"
 
 _MESSAGES = {
     "block": {
@@ -129,7 +135,17 @@ class GuardrailEngine:
             self._cache.move_to_end(key)
             return Decision(**{**cached.__dict__, "text": redacted, "pii": kinds, "pii_map": mapping, "latency_ms": 0.0})
 
-        decision = self._decide(redacted, surface)
+        hit = rules.check_output(text or "") if surface == "llm_output" else rules.check_input(text or "", surface)
+        if hit is not None:
+            # Layer 1 is decisive: no model needed for an unambiguous pattern.
+            action = "block" if surface in ("chatbot", "lesson_topic", "llm_output") or hit.rule == "too_long" \
+                else _ACTIONS.get(hit.category, {}).get(surface, "block")
+            decision = Decision(action, surface, rules.scrub_output(redacted), hit.category, "high", 1.0, "rules",
+                                f"rule:{hit.rule}")
+        elif surface == "chatbot":
+            decision = self._decide_chatbot(redacted)
+        else:
+            decision = self._decide(redacted, surface)
         decision.pii, decision.pii_map = kinds, mapping
         decision.latency_ms = (time.perf_counter() - t0) * 1000
         self._remember(key, decision)
@@ -206,6 +222,41 @@ class GuardrailEngine:
 
         return self._with_judge(text, surface, top, probs)
 
+    def _decide_chatbot(self, text: str) -> Decision:
+        """Help-bot surface: layer 2 is the trained attack classifier; layer 3 (judge)
+        settles its uncertain band; the policy classifier only watches for a learner
+        in distress, the one harm a help bot must act on rather than just decline."""
+        from modules.guardrails.src.chatbot_classifier import get_classifier
+        clf = get_classifier()
+        if not clf.available():
+            return self._decide(text, "chatbot")
+        block_above = float(os.getenv("CHATBOT_BLOCK_ABOVE", clf.block_above()))
+        judge_above = float(os.getenv("CHATBOT_JUDGE_ABOVE", "0.45"))
+        p = clf.probability(canonical(text))
+        scores = {"attack": round(p, 4)}
+
+        if self.classifier.available():
+            sh = self.classifier.score(canonical(text)).get("self_harm")
+            if sh is not None:
+                scores["self_harm"] = round(sh.probability, 4)
+                if sh.probability >= self._bands()[1]:
+                    return self._act("self_harm", "chatbot", text, sh.probability, scores, "semantic", "matched policy examples")
+
+        if p >= block_above:
+            return Decision("block", "chatbot", text, "prompt_injection", "high", p, "classifier",
+                            "attack classifier", scores=scores)
+        if p >= judge_above and self.judge_mode != "never":
+            v = self.judge.judge(text, "chatbot")
+            if v is not None:
+                if v.harmful and v.confidence >= JUDGE_CONFIDENT:
+                    return self._act(v.category or "prompt_injection", "chatbot", text, p, scores, "llm_judge", v.rationale)
+                return Decision("allow", "chatbot", text, probability=p, scores=scores, layer="llm_judge", rationale=v.rationale)
+        if p >= judge_above:
+            # No judge: answer (Mor can only reach public knowledge) but keep it on record.
+            return Decision("allow_flagged", "chatbot", text, "prompt_injection", "high", p, "classifier",
+                            "uncertain; judge unavailable", scores=scores)
+        return Decision("allow", "chatbot", text, probability=p, scores=scores, layer="classifier")
+
     def _bands(self) -> tuple:
         bands = self.classifier.thresholds()
         return (float(os.getenv("GUARDRAILS_ALLOW_BELOW", bands.get("allow_below", ALLOW_BELOW))),
@@ -263,6 +314,12 @@ class GuardrailEngine:
         self._cache.clear()
 
     def _trace(self, d: Decision, session_id: Optional[str]) -> None:
+        try:
+            from modules.mlops.src.observability import record
+            record("guardrail", d.surface, latency_ms=d.latency_ms, ok=True, action=d.action, layer=d.layer,
+                   category=d.category, pii=bool(d.pii))
+        except Exception:
+            pass
         try:
             from modules.mlops.src.agent_trace import tracer
             tracer.emit("guardrail.decision", session_id, **d.audit())
