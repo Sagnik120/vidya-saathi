@@ -66,7 +66,9 @@ def langsmith_project() -> str:
 def langsmith_status() -> Dict[str, Any]:
     """For the admin panel. Never includes the key."""
     endpoint = _env("LANGSMITH_ENDPOINT", "LANGCHAIN_ENDPOINT", default="https://api.smith.langchain.com")
-    web = "https://eu.smith.langchain.com" if "eu." in endpoint else "https://smith.langchain.com"
+    # api.smith.langchain.com -> smith.langchain.com, eu.api... -> eu.smith..., aws.api... -> aws.smith...
+    host = endpoint.split("://", 1)[-1].split("/", 1)[0]
+    web = "https://" + (host.replace("api.", "", 1) if "api." in host else "smith.langchain.com")
     return {"enabled": langsmith_enabled(), "project": langsmith_project(), "endpoint": endpoint,
             "url": f"{web}/projects?search={langsmith_project()}" if langsmith_enabled() else None}
 

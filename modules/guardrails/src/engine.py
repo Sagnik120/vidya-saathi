@@ -33,6 +33,7 @@ from modules.guardrails.src.llm_judge import LLMJudge, Verdict
 from modules.guardrails.src.normalize import canonical
 from modules.guardrails.src.policy import SEVERITY_RANK, load_policy
 from modules.guardrails.src.semantic import CategoryScore, SemanticClassifier
+from modules.mlops.src.observability import traced
 
 logger = logging.getLogger(__name__)
 
@@ -119,6 +120,7 @@ class GuardrailEngine:
         self._cache_size = cache_size
 
     # ------------------------------------------------------------------
+    @traced("guardrails.check", run_type="tool")
     def check(self, text: str, surface: str, session_id: Optional[str] = None) -> Decision:
         if surface not in SURFACES:
             raise ValueError(f"unknown surface {surface!r}")
@@ -152,6 +154,7 @@ class GuardrailEngine:
         self._trace(decision, session_id)
         return decision
 
+    @traced("guardrails.check_document", run_type="tool")
     def check_document(self, chunks: List[str], session_id: Optional[str] = None, judge_top: int = 3) -> Decision:
         """Check an uploaded document chunk by chunk; the worst chunk decides.
 

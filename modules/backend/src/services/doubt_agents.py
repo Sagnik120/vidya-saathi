@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 
 from modules.backend.src.db.models import DoubtMessage, DoubtThread, Lesson, LessonNodeRow, User, utcnow
 from modules.backend.src.services import curriculum, evidence, school
+from modules.mlops.src.observability import traced
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +103,7 @@ def stamp(db: Session, student: User, thread: DoubtThread, question: Optional[st
     return ctx
 
 
+@traced("doubt.llm_tutor", run_type="chain")
 def _llm_tutor(question: str, kind: str, attempt: int, ctx: dict, history: list[dict], lang: str,
                found: Optional[dict] = None) -> Optional[dict]:
     try:
@@ -198,6 +200,7 @@ def _safe_or_none(text: str) -> Optional[str]:
     return None
 
 
+@traced("doubt.answer", run_type="chain")
 def answer(db: Session, student: User, thread: DoubtThread, question: str, lang: str = "en") -> DoubtMessage:
     """Run the agents on a new question (or a "still confused" retry) and store the reply."""
     thread.ai_attempts += 1
@@ -250,6 +253,7 @@ def answer(db: Session, student: User, thread: DoubtThread, question: str, lang:
     return msg
 
 
+@traced("doubt.escalate", run_type="chain")
 def escalate(db: Session, student: User, thread: DoubtThread, reason: str = "auto") -> Optional[User]:
     """Hand the doubt to the subject teacher, with the conversation attached."""
     teacher = school.subject_teacher(db, student, thread.subject)

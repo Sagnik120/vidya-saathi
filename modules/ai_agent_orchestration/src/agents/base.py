@@ -5,6 +5,7 @@ from pydantic import BaseModel, ValidationError
 from modules.ai_agent_orchestration.src.adapters.llm_adapter import LLMAdapter
 from functools import lru_cache
 from pathlib import Path
+from modules.mlops.src.observability import traced
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +57,7 @@ class BaseAgent:
         inflated into \\uXXXX escapes (both cut input tokens substantially)."""
         return json.dumps(data, ensure_ascii=False, separators=(",", ":"), default=str)
 
+    @traced("agent.call_llm_json", run_type="chain")
     def call_llm_json(
         self,
         system_prompt: str,

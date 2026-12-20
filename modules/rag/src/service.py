@@ -29,6 +29,7 @@ from modules.rag.src.retrieval.retriever import HybridRetriever
 from modules.rag.src.grounding.prompt import format_grounding_context_block
 from modules.rag.src.perf import begin_trace, end_trace, TimedBlock
 from modules.rag.src.retrieval.query_preprocessor import extract_key_query_terms
+from modules.mlops.src.observability import traced
 from modules.mlops.src.agent_trace import (
     RETRIEVAL_ATTEMPT,
     RETRIEVAL_RESOLVED,
@@ -118,6 +119,7 @@ class RAGService:
         # drowning the log.
         self._degraded_warning_logged = False
 
+    @traced("rag.ingest", run_type="chain")
     def ingest_document(
         self,
         file_bytes: bytes,
@@ -178,6 +180,7 @@ class RAGService:
 
         return parsed_doc
 
+    @traced("rag.retrieve", run_type="retriever")
     def retrieve_context(
         self,
         document_id: Optional[str] = None,
@@ -321,6 +324,7 @@ class RAGService:
         }
     )
 
+    @traced("rag.retrieve_agentic", run_type="retriever")
     def retrieve_context_agentic(
         self,
         document_id: Optional[str] = None,
