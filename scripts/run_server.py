@@ -45,10 +45,15 @@ def preflight() -> None:
         shaped = False
     print("  Hindi boards    " + ("shaped (raqm)" if shaped else "NOT SHAPED — install fribidi (brew install fribidi / apt libfribidi0)"))
 
-    if os.getenv("GEMINI_API_KEY", "").strip():
-        print("  LLM             Gemini (live)")
+    gem, groq = os.getenv("GEMINI_API_KEY", "").strip(), os.getenv("GROQ_API_KEY", "").strip()
+    if gem and groq:
+        print("  LLM             Gemini (live), Groq fallback")
+    elif gem:
+        print("  LLM             Gemini (live) — set GROQ_API_KEY for a fallback provider")
+    elif groq:
+        print("  LLM             Groq (live, no Gemini key)")
     else:
-        print("  LLM             offline fallback adapter — set GEMINI_API_KEY for real lessons")
+        print("  LLM             offline fallback adapter — set GEMINI_API_KEY / GROQ_API_KEY for real lessons")
 
     if not os.getenv("SECRET_KEY", "").strip():
         print("  Secret key      generated and stored in data/.secret_key")
@@ -65,15 +70,21 @@ def preflight() -> None:
 
 def _production_warnings() -> None:
     """Flag the deploy-time footguns that are invisible until they bite."""
-    db_path = str(settings.database_url).replace("sqlite:///", "")
-    if not os.path.isabs(db_path):
-        db_path = str(settings.project_root / db_path)
+    url = str(settings.database_url)
+    if url.startswith("sqlite:///"):
+        db_path = url.replace("sqlite:///", "")
+        if not os.path.isabs(db_path):
+            db_path = str(settings.project_root / db_path)
+    else:
+        # Postgres (e.g. Neon): accounts and lessons survive redeploys. Show the
+        # host only, never the credentials in the URL.
+        db_path = "postgres @ " + url.split("@", 1)[-1].split("/", 1)[0] + " (persistent)"
 
     # Hosts like Render give a container an ephemeral filesystem: everything
-    # written is discarded on every deploy and restart. Only SQLite is
-    # supported, so without a mounted disk the database, uploads, rendered
-    # videos and the Chroma index all reset — accounts included.
-    print("\n  WARNING: all state is on the local filesystem:")
+    # written to disk is discarded on every deploy and restart. With SQLite
+    # that includes accounts; with Postgres it is only uploads, media and the
+    # Chroma index.
+    print("\n  WARNING: some state is on the local filesystem:")
     print(f"             database  {db_path}")
     print(f"             uploads   {settings.upload_root}")
     print(f"             media     {settings.media_root}")
