@@ -7,6 +7,9 @@ import httpx
 
 from modules.ai_agent_orchestration.src.adapters.llm_adapter import LLMAdapter
 from modules.ai_agent_orchestration.src.adapters.offline_teacher import offline_reply
+from modules.mlops.src.observability import record, traced
+from modules.mlops.src.rate_limit import RateLimited, limiter
+from modules.ai_agent_orchestration.src.adapters.groq_adapter import groq_complete, groq_configured
 
 logger = logging.getLogger(__name__)
 
@@ -75,15 +78,13 @@ class GeminiLLMAdapter(LLMAdapter):
         self.raise_on_failure = raise_on_failure
         self.fallback = SmartMockLLMAdapter()
 
+    @traced("gemini.complete", run_type="llm")
     def complete(self, messages: List[Dict[str, str]], tools: Optional[List[Dict[str, Any]]] = None) -> str:
         if not self.api_key:
-            if self.raise_on_failure:
-                raise ValueError("LIVE GEMINI mode selected but GEMINI_API_KEY is not set.")
-            logger.info("No GEMINI_API_KEY set; using SmartMockLLMAdapter.")
-            return self.fallback.complete(messages, tools)
+            return self._fallback(messages, tools, "GEMINI_API_KEY is not set")
 
         if not self.raise_on_failure and time.monotonic() < _cooldown["until"]:
-            return self.fallback.complete(messages, tools)
+            return self._fallback(messages, tools, "Gemini in failure cooldown")
 
         # Build contents from messages
         contents = []
@@ -127,14 +128,19 @@ class GeminiLLMAdapter(LLMAdapter):
 
         for m in models_to_try:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
+            t0 = time.perf_counter()
             try:
                 resp = self._post_with_retry(url, headers, payload)
                 resp.raise_for_status()
                 data = resp.json()
+                usage = data.get("usageMetadata") or {}
                 candidates = data.get("candidates", [])
                 if candidates and "content" in candidates[0]:
                     parts = candidates[0]["content"].get("parts", [])
                     if parts and "text" in parts[0]:
+                        record("llm", "gemini", latency_ms=(time.perf_counter() - t0) * 1000, ok=True, model=m,
+                               prompt_tokens=usage.get("promptTokenCount"),
+                               output_tokens=usage.get("candidatesTokenCount"))
                         return parts[0]["text"]
                 # Falling through here silently served mock content as if it
                 # were the model's. Say why, so a truncated or blocked reply
@@ -145,23 +151,47 @@ class GeminiLLMAdapter(LLMAdapter):
                     m, reason, data.get("promptFeedback"),
                 )
                 last_error = RuntimeError(f"empty response (finishReason={reason})")
+                record("llm", "gemini", latency_ms=(time.perf_counter() - t0) * 1000, ok=False, model=m, error="empty")
+            except RateLimited as e:
+                # Our own client-side limit, not a provider failure: no cooldown,
+                # serve this one call offline (or surface it to a strict caller).
+                record("llm", "gemini", ok=False, model=m, error="rate_limited")
+                logger.info("Gemini call deferred by the client rate limiter (%s)", e)
+                return self._fallback(messages, tools, f"Gemini rate limited: {e}")
             except Exception as e:
                 logger.warning(f"Live Gemini call for '{m}' failed ({e}).")
+                record("llm", "gemini", latency_ms=(time.perf_counter() - t0) * 1000, ok=False, model=m,
+                       error=type(e).__name__)
                 last_error = e
 
-        if self.raise_on_failure:
-            raise RuntimeError(f"LIVE GEMINI failure: All models failed. Last error: {last_error}")
         _cooldown["until"] = time.monotonic() + FAILURE_COOLDOWN_SEC
-        logger.warning(
-            "Gemini unavailable (%s); using the offline teacher for the next %.0fs.",
-            last_error, FAILURE_COOLDOWN_SEC,
-        )
+        logger.warning("Gemini unavailable (%s); skipping it for the next %.0fs.", last_error, FAILURE_COOLDOWN_SEC)
+        return self._fallback(messages, tools, f"all Gemini models failed: {last_error}")
+
+    def _fallback(self, messages: List[Dict[str, str]], tools, reason: str) -> str:
+        """Gemini could not answer: try Groq, then the offline teacher.
+
+        Strict callers (raise_on_failure: the guardrail judge, evaluation labels)
+        accept Groq, a real model, but never the offline mock.
+        """
+        if groq_configured():
+            try:
+                text = groq_complete(messages)
+                logger.info("Served by Groq fallback (%s)", reason)
+                return text
+            except Exception as e:
+                reason = f"{reason}; Groq also failed ({e})"
+        if self.raise_on_failure:
+            raise RuntimeError(f"LIVE LLM failure: {reason}")
+        logger.info("No live LLM available (%s); using the offline teacher.", reason)
         return self.fallback.complete(messages, tools)
 
     def _post_with_retry(self, url: str, headers: Dict[str, str], payload: Dict[str, Any]) -> httpx.Response:
         """POST, retrying rate limits, transient 5xx and network errors briefly."""
         attempt = 0
+        bucket = limiter("gemini")
         while True:
+            bucket.acquire()  # every attempt, retries included, spends a token
             try:
                 with httpx.Client(timeout=REQUEST_TIMEOUT_SEC) as client:
                     resp = client.post(url, headers=headers, json=payload)
@@ -184,9 +214,9 @@ class GeminiLLMAdapter(LLMAdapter):
 
 
 def get_llm_adapter(api_key: Optional[str] = None) -> LLMAdapter:
-    """Factory creating GeminiLLMAdapter if GEMINI_API_KEY is available, else SmartMockLLMAdapter."""
+    """A live adapter (Gemini, falling back to Groq) if either key is set, else the offline mock."""
     _load_env()
-    key = api_key or os.environ.get("GEMINI_API_KEY", "")
-    if key and key.strip():
-        return GeminiLLMAdapter(api_key=key.strip())
+    key = (api_key or os.environ.get("GEMINI_API_KEY", "")).strip()
+    if key or groq_configured():
+        return GeminiLLMAdapter(api_key=key)
     return SmartMockLLMAdapter()
