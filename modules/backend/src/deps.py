@@ -127,3 +127,36 @@ signup_limiter = RateLimiter(max_calls=5, window_sec=3600, scope="signup")
 otp_send_limiter = RateLimiter(max_calls=5, window_sec=900, scope="otp_send")
 otp_verify_limiter = RateLimiter(max_calls=12, window_sec=900, scope="otp_verify")
 reset_limiter = RateLimiter(max_calls=5, window_sec=900, scope="reset")
+
+
+# --- Per-caller limits on endpoints that spend LLM calls -------------------
+# The outbound token bucket (mlops.rate_limit) protects the provider quota as a
+# whole; these stop one account (or one anonymous IP, for the help bot) from
+# using up that shared quota for everyone else.
+def ai_rate_limit(scope: str, max_calls: int, window_sec: int):
+    """FastAPI dependency limiting calls per signed-in user, or per IP for guests.
+
+    AI_RATE_LIMITS=false switches these off (the test-suite does, since it
+    drives one demo account through hundreds of requests).
+    """
+    import os
+
+    limiter = RateLimiter(max_calls=max_calls, window_sec=window_sec, scope=f"ai_{scope}")
+
+    def dependency(
+        request: Request,
+        db: Session = Depends(get_db, scope="function"),
+        user: Optional[User] = Depends(get_optional_user),
+    ) -> None:
+        if os.getenv("AI_RATE_LIMITS", "true").strip().lower() in ("0", "false", "no", "off"):
+            return
+        limiter.check(db, f"u:{user.id}" if user else f"ip:{client_ip(request)}")
+
+    return dependency
+
+
+help_chat_limit = ai_rate_limit("help_chat", max_calls=20, window_sec=60)
+doubt_limit = ai_rate_limit("doubt", max_calls=30, window_sec=300)
+lesson_create_limit = ai_rate_limit("lesson_create", max_calls=30, window_sec=3600)
+upload_limit = ai_rate_limit("upload", max_calls=20, window_sec=3600)
+practice_limit = ai_rate_limit("practice", max_calls=40, window_sec=600)

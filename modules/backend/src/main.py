@@ -1,5 +1,6 @@
 """VidyaSaathi backend: FastAPI app, routers, static frontend, and startup wiring."""
 import logging
+from contextlib import asynccontextmanager
 import os
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from modules.backend.src.api.account_routes import router as account_router
 from modules.backend.src.api.admin_routes import router as admin_router
+from modules.backend.src.api.ai_routes import router as ai_router
 from modules.backend.src.api.auth_routes import router as auth_router
 from modules.backend.src.api.curriculum_routes import router as curriculum_router
 from modules.backend.src.api.doubt_routes import router as doubt_router
@@ -35,7 +37,16 @@ FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend" / "src"
 # The grading model is warmed once per process, never once per app start-up.
 _GRADER_WARMED = False
 
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    """Start-up work, in the order it used to run as startup hooks."""
+    await _start_watchdog()
+    on_startup()
+    yield
+
+
 app = FastAPI(
+    lifespan=_lifespan,
     title=settings.app_name,
     description="Adaptive AI teacher — accounts, lessons, live classroom, and progress tracking.",
     version="2.0.0",
@@ -88,7 +99,7 @@ async def validation_handler(_request: Request, exc: RequestValidationError):
     else:
         detail = "Invalid request."
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, content={"detail": detail}
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content={"detail": detail}
     )
 
 
@@ -106,7 +117,6 @@ async def _event_loop_watchdog() -> None:
             logger.warning("Event loop stalled for %.1fs — live classrooms may disconnect", lag)
 
 
-@app.on_event("startup")
 async def _start_watchdog() -> None:
     import asyncio
 
@@ -131,16 +141,24 @@ async def _purge_expired_media_loop() -> None:
         await asyncio.sleep(3600)
 
 
-@app.on_event("startup")
 def on_startup() -> None:
     init_db()
-    logger.info("Database ready at %s", settings.database_url)
+    from modules.backend.src.db.base import database_info
+    info = database_info()  # never log the URL itself: on Postgres it carries the password
+    logger.info("Database ready: %s @ %s/%s", info["dialect"], info["host"], info["database"])
 
     # Agent-decision traces are emitted by modules that must not import the
     # backend, so the persistence side is wired up here.
     from modules.backend.src.services import agent_trace_sink
 
     agent_trace_sink.install()
+    from modules.backend.src.services import telemetry_sink
+
+    telemetry_sink.install()
+    from modules.mlops.src.observability import langsmith_status
+
+    ls = langsmith_status()
+    logger.info("LangSmith tracing %s (project %s)", "ON" if ls["enabled"] else "off", ls["project"])
     if not settings.smtp_configured:
         logger.warning(
             "SMTP is not configured — OTP emails will be written to data/outbox/ "
@@ -182,6 +200,7 @@ app.include_router(account_router, prefix=api)
 app.include_router(lesson_router, prefix=api)
 app.include_router(dashboard_router, prefix=api)
 app.include_router(ws_router, prefix=api)
+app.include_router(ai_router, prefix=api)
 app.include_router(admin_router, prefix=api)
 app.include_router(curriculum_router, prefix=api)
 app.include_router(doubt_router, prefix=api)
