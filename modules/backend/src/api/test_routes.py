@@ -232,6 +232,32 @@ def _student_detail(t: ClassTest, a: TestAttempt) -> dict:
             "strong_topics": [r["topic"] for r in topic_rows if r["pct"] >= 80]}
 
 
+def _attach_revision(db: Session, user: User, t: ClassTest, detail: dict) -> None:
+    """For every question the student got wrong: where to revise the correct answer.
+
+    The Finder searches the student's lessons (the second of the video, the notes)
+    and their library (YouTube moment, slide, textbook page and section) for the
+    question, the correct option(s) and the topic, and cites the best places.
+    Deterministic, no language model."""
+    from modules.backend.src.services import evidence
+
+    revised = 0
+    for q in detail["questions"]:
+        if q["correct"]:
+            continue
+        right = "; ".join(q["options"][k] for k in q["answer"] if 0 <= k < len(q["options"]))
+        query = f"{q['text']} {right} {'' if q['topic'] == 'General' else q['topic']}".strip()
+        try:
+            found = evidence.locate(db, user, query, limit=3)
+        except Exception:
+            found = {"sources": [], "coverage": "not_covered", "nearest": None}
+        q["correct_text"] = right
+        q["revise"] = found["sources"] or ([found["nearest"]] if found.get("nearest") else [])
+        q["revise_coverage"] = found["coverage"] if found["sources"] else "not_covered"
+        revised += bool(q["revise"])
+    detail["revision"] = {"wrong": sum(1 for q in detail["questions"] if not q["correct"]), "with_sources": revised}
+
+
 @router.get("/{test_id}/report")
 def report(test_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db, scope="function")):
     t = _load(db, test_id)
@@ -249,9 +275,11 @@ def report(test_id: str, user: User = Depends(get_current_user), db: Session = D
         if not mine:
             raise HTTPException(status_code=404, detail="You haven't taken this test yet.")
         i, a = mine
+        detail = _student_detail(t, a)
+        _attach_revision(db, user, t, detail)
         return {"test": _test_out(t, reveal=True, attempt=a), "class": summary, "rank": i + 1, "of": n,
                 "percentile": round(100 * (n - i - 1) / (n - 1)) if n > 1 else 100,
-                "time_taken_sec": a.time_taken_sec, **_student_detail(t, a)}
+                "time_taken_sec": a.time_taken_sec, **detail}
 
     per_q = []
     for q in t.questions:

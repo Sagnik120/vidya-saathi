@@ -6,6 +6,9 @@ Every doubt answer and every mistake review points back to its proof:
             estimated from the script's position when a node has no captions)
   notes     a key point or worked example from the lesson's study notes
   document  the page or slide of the file the student uploaded (RAG chunks)
+  library   the student's own study sources (services/library.py): the second
+            of a YouTube lecture, the slide of the class deck, the page and
+            section of the textbook, the heading of their notes
 
 Everything here is deterministic and runs without a language model: passages
 are ranked with BM25 over the same analyser the retrieval index uses, and a
@@ -197,7 +200,13 @@ def rank(query: str, units: list[dict], boost: Optional[dict] = None) -> list[tu
 
 
 def _where(unit: dict) -> str:
+    if unit.get("source_id"):
+        return f"src:{unit['source_id']}"
     return f"{unit.get('lesson_id')}:{unit.get('node_id')}"
+
+
+LIBRARY_KINDS = ("youtube", "slides", "textbook", "upload")
+PER_SOURCE = 2            # at most this many places cited from one library source
 
 
 def best_excerpt(text: str, query: str, limit: int = 280) -> str:
@@ -215,6 +224,16 @@ def best_excerpt(text: str, query: str, limit: int = 280) -> str:
 
 def _label(unit: dict) -> str:
     kind = unit["kind"]
+    if kind in LIBRARY_KINDS:
+        title = unit.get("source_title") or "Your source"
+        if kind == "youtube":
+            return f"YouTube · {title}" + (f" · {clock(unit['t_start'])}" if unit.get("t_start") is not None else "")
+        if kind == "slides":
+            where = f"slide {unit['slide']}" if unit.get("slide") else (f"p. {unit['page']}" if unit.get("page") else "")
+            return " · ".join(x for x in ["Slides", title, where, unit.get("section")] if x)
+        where = f"p. {unit['page']}" if unit.get("page") else ""
+        lead = "Textbook" if kind == "textbook" else "Your notes"
+        return " · ".join(x for x in [lead, title, where, f"§ {unit['section']}" if unit.get("section") else None] if x)
     if kind == "video":
         when = clock(unit["t_start"]) if unit.get("t_start") is not None else ""
         return f"Video · {unit['concept']}" + (f" · {'~' if unit.get('approx') else ''}{when}" if when else "")
@@ -228,10 +247,17 @@ def _label(unit: dict) -> str:
 
 def as_source(index: int, unit: dict, query: str, score: float, coverage: float) -> dict:
     out = {k: unit.get(k) for k in ("kind", "lesson_id", "lesson_title", "node_id", "concept", "t_start", "t_end",
-                                    "approx", "video_url", "page", "section", "document", "document_id")
+                                    "approx", "video_url", "page", "section", "document", "document_id",
+                                    "source_id", "source_title", "source_kind", "slide", "video_id", "url", "has_file", "filename")
            if unit.get(k) is not None}
-    out.update(id=f"S{index}", label=_label(unit), quote=best_excerpt(unit["text"], query),
+    # A slide or a short passage is quoted whole: a fragment of it reads as nonsense.
+    whole = unit["kind"] in LIBRARY_KINDS and (unit["kind"] == "slides" or len(unit["text"]) <= 260)
+    out.update(id=f"S{index}", label=_label(unit), quote=unit["text"].strip() if whole else best_excerpt(unit["text"], query),
                score=round(score, 3), coverage=round(coverage, 2))
+    if unit["kind"] == "youtube" and unit.get("video_id"):
+        t = int(unit.get("t_start") or 0)
+        out["watch_url"] = f"https://www.youtube.com/watch?v={unit['video_id']}&t={t}s"
+        out["embed_url"] = f"https://www.youtube-nocookie.com/embed/{unit['video_id']}?start={t}&autoplay=1&rel=0"
     return out
 
 
@@ -249,14 +275,24 @@ def _lessons_for(db: Session, user: User, lesson_id: Optional[str]) -> list[Less
 
 
 def locate(db: Session, user: User, query: str, lesson_id: Optional[str] = None, node_id: Optional[str] = None,
-           limit: int = 3, lessons: Optional[Iterable[Lesson]] = None) -> dict:
+           limit: int = 3, lessons: Optional[Iterable[Lesson]] = None, library: bool = True,
+           source_ids: Optional[list[str]] = None, include_lessons: bool = True) -> dict:
     """Where the student's material answers `query`.
 
     Returns {"sources": [...], "coverage": covered|partial|not_covered, "nearest": source|None}.
     Sources come from at most `limit` different places, video first when it is as good.
     """
     lessons = list(lessons) if lessons is not None else _lessons_for(db, user, lesson_id)
+    if not include_lessons:
+        lessons = []
     units: list[dict] = []
+    if library:
+        try:
+            from modules.backend.src.services import library as library_service
+
+            units += library_service.units(library_service.sources_for(db, user, source_ids))
+        except Exception:
+            logger.exception("Library evidence unavailable; using lessons only")
     for lesson in lessons:
         for node in sorted(lesson.nodes, key=lambda n: n.position):
             if node.script_text or node.notes_json:
@@ -269,15 +305,21 @@ def locate(db: Session, user: User, query: str, lesson_id: Optional[str] = None,
         if node_id:
             boost[f"{lesson_id}:{node_id}"] = 1.3
     ranked = rank(query, units, boost)
+    searched = len(lessons) + len({u["source_id"] for u in units if u.get("source_id")})
     if not ranked:
-        return {"sources": [], "coverage": "not_covered", "nearest": None}
+        return {"sources": [], "coverage": "not_covered", "nearest": None, "searched": searched}
 
     picked, seen = [], set()
+    per_source: dict[str, int] = {}
     top_cov = max(c for _, c, _ in ranked[:5])
     for score, cov, unit in ranked:
-        key = (unit["kind"], _where(unit), unit.get("page"))
+        key = (unit["kind"], _where(unit), unit.get("page"), unit.get("slide"), unit.get("t_start") if unit.get("source_id") else None)
         if key in seen or cov < PARTIAL_AT:
             continue
+        if unit.get("source_id"):
+            if per_source.get(unit["source_id"], 0) >= PER_SOURCE:
+                continue
+            per_source[unit["source_id"]] = per_source.get(unit["source_id"], 0) + 1
         seen.add(key)
         picked.append((score, cov, unit))
         if len(picked) >= limit:
@@ -285,7 +327,7 @@ def locate(db: Session, user: User, query: str, lesson_id: Optional[str] = None,
     coverage = "covered" if top_cov >= COVERED_AT else "partial" if top_cov >= PARTIAL_AT else "not_covered"
     sources = [as_source(i, u, query, s, c) for i, (s, c, u) in enumerate(picked, start=1)]
     nearest = None if sources else as_source(1, ranked[0][2], query, ranked[0][0], ranked[0][1])
-    return {"sources": sources, "coverage": coverage, "nearest": nearest}
+    return {"sources": sources, "coverage": coverage, "nearest": nearest, "searched": searched}
 
 
 def material_block(sources: list[dict]) -> str:

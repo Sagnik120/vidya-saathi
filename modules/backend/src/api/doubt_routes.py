@@ -233,6 +233,10 @@ class AskIn(BaseModel):
     # The lesson concept on screen when asked; helps the agents, not shown to teachers.
     concept: Optional[str] = Field(default=None, max_length=300)
     lang: str = Field(default="en", max_length=10)
+    # Ask Saathi: search only these library sources (empty = all) and/or the lessons.
+    source_ids: Optional[list[str]] = Field(default=None, max_length=40)
+    use_lessons: bool = True
+    use_library: Optional[bool] = None
 
 
 @router.post("", dependencies=[Depends(doubt_limit)])
@@ -251,7 +255,11 @@ def ask(payload: AskIn, user: User = Depends(get_current_user), db: Session = De
     db.flush()
     db.refresh(t)
     asked = f"{question} (about: {payload.concept})" if payload.concept else question
-    doubt_agents.answer(db, user, t, asked, payload.lang)
+    scope = None
+    if payload.use_library is not None or payload.source_ids or not payload.use_lessons:
+        scope = {"source_ids": payload.source_ids or [], "lessons": payload.use_lessons,
+                 "library": payload.use_library is not False}
+    doubt_agents.answer(db, user, t, asked, payload.lang, scope=scope)
     db.refresh(t)
     return _thread(db, t)
 
