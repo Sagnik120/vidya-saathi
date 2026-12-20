@@ -31,10 +31,12 @@ const STATUS: Record<Filter, string | undefined> = {
 };
 
 /** The student's doubts and teacher chats: counts by stage, filters, paging. */
-export function DoubtInbox() {
+export function DoubtInbox({ mode = "all" }: { mode?: "all" | "teacher" } = {}) {
   const { lang } = useI18n();
   const lx = L[lang === "hi" ? "hi" : "en"];
-  const [filter, setFilter] = useState<Filter>("active");
+  // Teacher chat shows people only: chats and doubts handed to a teacher. Saathi's own threads live on /tutor.
+  const filters: Filter[] = mode === "teacher" ? ["chats", "escalated", "answered", "resolved"] : (Object.keys(STATUS) as Filter[]);
+  const [filter, setFilter] = useState<Filter>(mode === "teacher" ? "chats" : "active");
   const [selected, setSelected] = useState<string | null>(null);
   const stats = useQuery({ queryKey: ["doubt-stats"], queryFn: api.doubtStats, refetchInterval: 15000 });
   const params = { kind: filter === "chats" ? "chat" : "doubt", status: STATUS[filter], limit: PAGE };
@@ -65,7 +67,7 @@ export function DoubtInbox() {
     <div className="grid min-h-[60vh] gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
       <div className={cn("space-y-3", selected && "max-lg:hidden")}>
         <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1">
-          {(Object.keys(STATUS) as Filter[]).map((k) => (
+          {filters.map((k) => (
             <button key={k} onClick={() => setFilter(k)}
               className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium", filter === k ? "border-sky-400 bg-sky-50 text-sky-700" : "border-line bg-surface text-ink-2")}>
               {lx[k]}{count[k] != null && <span className="rounded-full bg-surface px-1.5 text-[0.65rem] text-ink-3">{count[k]}</span>}

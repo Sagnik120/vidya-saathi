@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { motion } from "motion/react";
 import { useEffect } from "react";
-import { BookOpen, ClipboardList, FlaskConical, Gauge, Home, LogOut, Map as MapIcon, MessageCircleQuestion, Plus, Route, Search, Shield, UserRound } from "lucide-react";
+import { BookOpen, ClipboardList, FlaskConical, Gauge, Home, Library, LogOut, Map as MapIcon, MessageCircleQuestion, Plus, Route, Search, Shield, Sparkles, UserRound } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { Avatar } from "@/components/brand/avatar";
 import { LanguageToggle } from "./language-toggle";
@@ -23,6 +23,8 @@ const NAV: Array<{ href: string; key: MessageKey; icon: React.ReactNode }> = [
   { href: "/map", key: "nav.map", icon: <MapIcon className="h-[18px] w-[18px]" /> },
   { href: "/lab", key: "nav.lab", icon: <FlaskConical className="h-[18px] w-[18px]" /> },
   { href: "/tests", key: "nav.tests", icon: <ClipboardList className="h-[18px] w-[18px]" /> },
+  { href: "/tutor", key: "nav.tutor", icon: <Sparkles className="h-[18px] w-[18px]" /> },
+  { href: "/library", key: "nav.library", icon: <Library className="h-[18px] w-[18px]" /> },
   { href: "/doubts", key: "nav.doubts", icon: <MessageCircleQuestion className="h-[18px] w-[18px]" /> },
   { href: "/lessons", key: "nav.lessons", icon: <BookOpen className="h-[18px] w-[18px]" /> },
   { href: "/progress", key: "nav.progress", icon: <Gauge className="h-[18px] w-[18px]" /> },
@@ -136,7 +138,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* mobile tab bar with a raised "new lesson" button */}
       <nav className="fixed inset-x-3 bottom-3 z-40 flex items-center justify-around rounded-3xl border border-line bg-surface/95 px-2 py-2 shadow-[var(--shadow-lift)] backdrop-blur lg:hidden">
-        {(staff ? nav.filter((n) => n.href !== "/profile").slice(0, 5) : nav.filter((n) => !["/profile", "/lab", "/lessons", "/progress", "/map"].includes(n.href))).map((item) =>
+        {(staff ? nav.filter((n) => n.href !== "/profile").slice(0, 5) : nav.filter((n) => !["/profile", "/lab", "/lessons", "/progress", "/map", "/library", "/path"].includes(n.href))).map((item) =>
           item.href === "/new" ? (
             <Link key={item.href} href={item.href} aria-label={t(item.key)} className="-mt-8 grid h-14 w-14 place-items-center rounded-2xl bg-sky-600 text-white shadow-[0_10px_24px_-8px_rgb(59_102_174/0.8)]">
               <Plus className="h-6 w-6" />

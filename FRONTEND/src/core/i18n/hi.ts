@@ -761,7 +761,9 @@ export const hi: Record<keyof typeof en, string> = {
   /* board syllabus, doubts, tests, notifications */
   "teacher.home": "मेरी डेस्क",
   "nav.tests": "टेस्ट",
-  "nav.doubts": "डाउट और चैट",
+  "nav.doubts": "शिक्षक से चैट",
+  "nav.tutor": "साथी से पूछें",
+  "nav.library": "मेरी लाइब्रेरी",
   "admin.students": "मेरे छात्र",
   "admin.doubts": "डाउट",
   "admin.tests": "टेस्ट",

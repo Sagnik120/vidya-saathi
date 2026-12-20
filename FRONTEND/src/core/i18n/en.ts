@@ -785,7 +785,9 @@ export const en = {
   /* board syllabus, doubts, tests, notifications */
   "teacher.home": "My desk",
   "nav.tests": "Tests",
-  "nav.doubts": "Doubts & chat",
+  "nav.doubts": "Teacher chat",
+  "nav.tutor": "Ask Saathi",
+  "nav.library": "My library",
   "admin.students": "My students",
   "admin.doubts": "Doubts",
   "admin.tests": "Tests",

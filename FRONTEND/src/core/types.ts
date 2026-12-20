@@ -512,8 +512,10 @@ export interface LeaderRow {
 export interface StudentTestReport {
   test: ClassTest; class: { attempts: number; avg_pct: number; top_pct: number; distribution: number[] };
   rank: number; of: number; percentile: number; time_taken_sec: number;
-  questions: Array<{ id: string; text: string; type: "mcq" | "msq"; options: string[]; answer: number[]; picked: number[]; marks: number; got: number; correct: boolean; topic: string }>;
+  questions: Array<{ id: string; text: string; type: "mcq" | "msq"; options: string[]; answer: number[]; picked: number[]; marks: number; got: number; correct: boolean; topic: string;
+    correct_text?: string; revise?: EvidenceSource[]; revise_coverage?: Coverage }>;
   topics: Array<{ topic: string; pct: number }>; weak_topics: string[]; strong_topics: string[];
+  revision?: { wrong: number; with_sources: number };
 }
 export interface TeacherTestReport {
   test: ClassTest; class: { attempts: number; avg_pct: number; top_pct: number; distribution: number[] };
@@ -569,11 +571,23 @@ export interface TestBoard { title: string; rows: LeaderRow[]; me: LeaderRow | n
 /* ---- Learning insights: proof finder, mistake review, course map, study plan ---- */
 export type Coverage = "covered" | "partial" | "not_covered";
 export interface EvidenceSource {
-  id: string; kind: "video" | "script" | "notes" | "document"; label: string; quote: string;
+  id: string; kind: "video" | "script" | "notes" | "document" | LibraryUnitKind; label: string; quote: string;
   lesson_id?: string; lesson_title?: string; node_id?: string; concept?: string;
   t_start?: number | null; t_end?: number | null; approx?: boolean; video_url?: string | null;
   page?: number; section?: string; document?: string; score?: number; coverage?: number; cited?: boolean;
+  // library sources (YouTube lecture, slides, textbook, the student's notes)
+  source_id?: string; source_title?: string; source_kind?: LibraryKind; slide?: number; video_id?: string;
+  url?: string; watch_url?: string; embed_url?: string; has_file?: boolean; filename?: string;
 }
+export type LibraryKind = "youtube" | "slides" | "textbook" | "notes";
+export type LibraryUnitKind = "youtube" | "slides" | "textbook" | "upload";
+export interface LibrarySource {
+  id: string; kind: LibraryKind; title: string; url: string | null; video_id: string | null; filename: string | null;
+  subject: string | null; chapter: string | null; status: string; passages: number; has_file: boolean; created_at: string | null;
+  sections: string[]; meta: { transcript?: "pasted" | "fetched"; cues?: number; duration_sec?: number | null; pages?: number | null; slides?: number | null; sections?: number; typed?: boolean };
+  items?: Array<{ text: string; t_start?: number; t_end?: number; page?: number; slide?: number; section?: string }>;
+}
+export interface LibraryList { sources: LibrarySource[]; counts: Record<LibraryKind, number>; max: number }
 export interface EvidenceResult { sources: EvidenceSource[]; coverage: Coverage; nearest: EvidenceSource | null }
 export interface Misconception { tag: string; label: string; description: string }
 export interface MistakeItem {

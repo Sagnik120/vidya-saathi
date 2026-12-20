@@ -9,7 +9,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, Command, Gauge, Home, Languages, LogOut, Plus, Search, Shield, UserRound } from "lucide-react";
+import { BookOpen, Command, Gauge, Home, Languages, Library, LogOut, Plus, Search, Shield, Sparkles, UserRound } from "lucide-react";
 import { api } from "@/core/api";
 import { useI18n } from "@/providers/i18n";
 import { useAuth } from "@/providers/auth";
@@ -56,6 +56,8 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       { id: "home", group: t("cmd.pages"), label: t("nav.dashboard"), icon: <Home className="h-4 w-4" />, run: () => go("/dashboard") },
       { id: "new", group: t("cmd.pages"), label: t("nav.newLesson"), icon: <Plus className="h-4 w-4" />, run: () => go("/new") },
       { id: "lessons", group: t("cmd.pages"), label: t("nav.lessons"), icon: <BookOpen className="h-4 w-4" />, run: () => go("/lessons") },
+      { id: "tutor", group: t("cmd.pages"), label: t("nav.tutor"), icon: <Sparkles className="h-4 w-4" />, run: () => go("/tutor") },
+      { id: "library", group: t("cmd.pages"), label: t("nav.library"), icon: <Library className="h-4 w-4" />, run: () => go("/library") },
       { id: "progress", group: t("cmd.pages"), label: t("nav.progress"), icon: <Gauge className="h-4 w-4" />, run: () => go("/progress") },
       { id: "profile", group: t("cmd.pages"), label: t("nav.profile"), icon: <UserRound className="h-4 w-4" />, run: () => go("/profile") },
     ];

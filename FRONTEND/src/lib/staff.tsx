@@ -48,4 +48,4 @@ export const tabsFor = (_u?: Pick<User, "role"> | null) => ADMIN_TABS;
 export const portalFor = (u?: Pick<User, "role"> | null) => (u?.role === "admin" ? "/admin" : u?.role === "teacher" ? "/teacher" : "/dashboard");
 
 /** Pages that only make sense for a learner; staff are sent to their own home. */
-export const LEARNER_ONLY = ["/dashboard", "/new", "/lessons", "/progress", "/learn", "/review", "/report", "/tests", "/doubts", "/path", "/map"];
+export const LEARNER_ONLY = ["/dashboard", "/new", "/lessons", "/progress", "/learn", "/review", "/report", "/tests", "/doubts", "/path", "/map", "/tutor", "/library"];

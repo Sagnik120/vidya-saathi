@@ -21,7 +21,8 @@ export function kindFor(pathname: string): Kind {
   if (p.startsWith("/path")) return "path";
   if (p.startsWith("/lab")) return "lab";
   if (p.startsWith("/tests")) return "tests";
-  if (p.startsWith("/doubts")) return "doubts";
+  if (p.startsWith("/doubts") || p.startsWith("/tutor")) return "doubts";
+  if (p.startsWith("/library")) return "book";
   if (/^\/(lessons|progress|report|review|refresh)/.test(p)) return "book";
   if (p.startsWith("/teacher")) return "teacher";
   if (p.startsWith("/admin")) return "admin";

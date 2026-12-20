@@ -12,7 +12,7 @@ import type {
   AdminPipeline, AdminLearners, AdminSafety, SafetyItem, CourseMap, EvidenceResult, MistakeReview, StudyPlan, AdminLearnerDetail, StaffMember, AdminStaff, Analytics, SavedNote, Journey,
   SkillConcept, SkillMap, Placement, PlacementAnswer, PlacementStep, WhyEntry, ReviewDue, ReviewSet, ReviewResult,
   SyllabusPath, BoardsInfo, DoubtThread, MyTeachers, ClassTest, LeaderRow, StudentTestReport, TeacherTestReport,
-  TeacherStudents, TeacherStudentDetail, Teaching, AppNotification, DoubtQuery, DoubtStats, TeacherOverview, GameBoard, TestBoard, Journey2, JourneyStage,
+  TeacherStudents, TeacherStudentDetail, LibraryList, LibrarySource, Teaching, AppNotification, DoubtQuery, DoubtStats, TeacherOverview, GameBoard, TestBoard, Journey2, JourneyStage,
 } from "./types";
 
 export const BACKEND_ORIGIN = (process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000").replace(/\/+$/, "");
@@ -317,6 +317,25 @@ export const api = {
     return URL.createObjectURL(await res.blob());
   },
 
+  // My Library: YouTube lectures, slides, textbooks and notes the student brings
+  library: () => request<LibraryList>("/library"),
+  librarySource: (id: string) => request<LibrarySource>(`/library/${enc(id)}`),
+  addYouTube: (payload: { url: string; transcript?: string; title?: string; subject?: string; chapter?: string }) =>
+    request<LibrarySource>("/library/youtube", { method: "POST", body: payload }),
+  addNotes: (payload: { title: string; text: string; subject?: string }) =>
+    request<LibrarySource>("/library/notes", { method: "POST", body: payload }),
+  addLibraryFile(file: File, kind?: string, title?: string, subject?: string) {
+    const form = new FormData();
+    form.append("file", file);
+    if (kind) form.append("kind", kind);
+    if (title) form.append("title", title);
+    if (subject) form.append("subject", subject);
+    return request<LibrarySource>("/library/file", { method: "POST", body: form, isForm: true });
+  },
+  deleteLibrarySource: (id: string) => request<{ ok: boolean }>(`/library/${enc(id)}`, { method: "DELETE" }),
+  libraryFileUrl: (id: string) => `/api/v1/library/${enc(id)}/file`,
+  librarySearch: (q: string) => request<EvidenceResult>(`/library/search/find?q=${enc(q)}`),
+
   // learning insights: proof finder, mistake review, course map, study plan
   findInMaterial: (q: string, lessonId?: string) =>
     request<EvidenceResult>(`/learning/find?q=${enc(q)}${lessonId ? `&lesson_id=${enc(lessonId)}` : ""}`),
@@ -340,7 +359,8 @@ export const api = {
   bulkReply: (payload: { thread_ids: string[]; body?: string; kind: "text" | "live"; scheduled_at?: string; duration_min?: number }) =>
     request<{ updated: number }>("/doubts/bulk", { method: "POST", body: payload }),
   doubt: (id: string) => request<DoubtThread>(`/doubts/${enc(id)}`),
-  askDoubt: (payload: { question: string; lesson_id?: string; node_id?: string; subject?: string; topic?: string; concept?: string; lang?: string }) =>
+  askDoubt: (payload: { question: string; lesson_id?: string; node_id?: string; subject?: string; topic?: string; concept?: string; lang?: string;
+    source_ids?: string[]; use_lessons?: boolean; use_library?: boolean }) =>
     request<DoubtThread>("/doubts", { method: "POST", body: payload }),
   doubtMessage: (id: string, body: string, lang = "en") => request<DoubtThread>(`/doubts/${enc(id)}/messages`, { method: "POST", body: { body, lang } }),
   doubtConfused: (id: string, lang = "en") => request<DoubtThread>(`/doubts/${enc(id)}/confused?lang=${enc(lang)}`, { method: "POST" }),

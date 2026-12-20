@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeft, ArrowRight, Check, Clock, Loader2, Target, Timer, Trophy, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpenCheck, Check, Clock, Loader2, Sparkles, Target, Timer, Trophy, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/core/api";
 import type { StudentTestReport } from "@/core/types";
@@ -14,6 +14,8 @@ import { LoadError } from "@/components/ui/load-error";
 import { Button } from "@/components/ui/button";
 import { Card, Ring, Skeleton, Tabs } from "@/components/ui/primitives";
 import { TestLeaderboard } from "@/components/school/leaderboard";
+import { CoverageBadge } from "@/components/learning/proof";
+import { StudyPath } from "@/components/learning/study-path";
 import { cn, EASE } from "@/lib/utils";
 
 export default function TestPage() {
@@ -206,6 +208,26 @@ function Report({ id }: { id: string }) {
                         );
                       })}
                     </ul>
+                    {!q.correct && q.revise !== undefined && (
+                      <div className="mt-3 rounded-2xl border border-sky-100 bg-sky-50/50 p-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <BookOpenCheck className="h-4 w-4 text-sky-700" />
+                          <p className="text-sm font-semibold text-ink">{hi ? "सही उत्तर यहाँ से दोहराएँ" : "Revise the right answer here"}</p>
+                          {q.revise.length > 0 && <CoverageBadge coverage={q.revise_coverage} />}
+                        </div>
+                        {q.correct_text && <p className="mt-1 text-xs text-ink-2">{hi ? "सही उत्तर" : "Correct answer"}: <strong className="text-sage">{q.correct_text}</strong></p>}
+                        {q.revise.length > 0
+                          ? <StudyPath sources={q.revise} numbered={false} className="mt-2.5" />
+                          : <p className="mt-2 text-xs text-ink-3">
+                              {hi ? "यह अभी आपकी सामग्री में नहीं है।" : "This isn't in your lessons or library yet."}{" "}
+                              <Link href="/library" className="font-medium text-sky-700">{hi ? "किताब या स्लाइड जोड़ें →" : "Add your textbook or slides →"}</Link>
+                            </p>}
+                        <Link href={`/tutor?q=${encodeURIComponent(`${q.text} ${hi ? "सही उत्तर" : "Why is the answer"} "${q.correct_text ?? ""}"?`)}`}
+                          className="mt-2.5 inline-flex items-center gap-1.5 text-xs font-medium text-sky-700 hover:underline">
+                          <Sparkles className="h-3.5 w-3.5" />{hi ? "साथी से समझें" : "Ask Saathi to explain"} →
+                        </Link>
+                      </div>
+                    )}
                   </div>
                 </div>
               </Card>
