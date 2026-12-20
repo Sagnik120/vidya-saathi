@@ -74,8 +74,10 @@ def _clean(extract: str) -> str:
 def fetch(title: str) -> str:
     params = {"action": "query", "prop": "extracts", "explaintext": 1, "titles": title, "format": "json", "formatversion": 2, "redirects": 1}
     req = urllib.request.Request(f"{_API}?{urllib.parse.urlencode(params)}", headers=_HEADERS)
+    from modules.mlops.src.rate_limit import limiter
     for attempt in range(6):
         try:
+            limiter("http").acquire()
             with urllib.request.urlopen(req, timeout=30) as resp:
                 page = json.load(resp)["query"]["pages"][0]
             break
