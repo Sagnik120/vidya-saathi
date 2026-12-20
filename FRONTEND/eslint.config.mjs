@@ -5,9 +5,10 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
-  // Mount-time reads of browser-only state (sessionStorage, matchMedia) are
-  // deliberate here: they can't run during SSR without a hydration mismatch.
-  { rules: { "react-hooks/set-state-in-effect": "warn" } },
+  // Mount-time reads of browser-only state (URL params, sessionStorage, matchMedia)
+  // are deliberate: reading them during render would break SSR hydration, so they
+  // happen in an effect. This rule flags exactly that pattern, so it is off.
+  { rules: { "react-hooks/set-state-in-effect": "off" } },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:
