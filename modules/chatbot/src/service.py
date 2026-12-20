@@ -39,7 +39,7 @@ def respond(db: Session, user: Optional[User], ip: str, message: str, lang: str 
             conversation_id: Optional[str] = None) -> dict:
     conv = (conversation_id or "").strip()[:64] or uuid.uuid4().hex
     uid = user.id if user else None
-    hist = memory.history(db, conv)
+    hist = memory.history(db, conv, user_id=uid)
     mems = memory.recall(db, uid, message)
     turn = agent().run(message, role=user.role if user else "guest", lang=lang, signed_in=bool(user),
                        history=hist, memories=mems, progress=my_progress(db, user))

@@ -53,8 +53,13 @@ def _safe_fact(text: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-def history(db: Session, conversation_id: str, limit: int = SHORT_TERM_TURNS) -> List[dict]:
-    rows = db.scalars(select(ChatMessage).where(ChatMessage.conversation_id == conversation_id)
+def history(db: Session, conversation_id: str, limit: int = SHORT_TERM_TURNS,
+            user_id: Optional[str] = None) -> List[dict]:
+    """Recent turns of this conversation that belong to this caller only (a guest
+    sees guest turns): a leaked or guessed conversation id never exposes another
+    user's chat."""
+    owner = ChatMessage.user_id == user_id if user_id else ChatMessage.user_id.is_(None)
+    rows = db.scalars(select(ChatMessage).where(ChatMessage.conversation_id == conversation_id, owner)
                       .order_by(ChatMessage.created_at.desc()).limit(limit)).all()
     return [{"role": r.role, "text": r.text_redacted} for r in reversed(rows)]
 

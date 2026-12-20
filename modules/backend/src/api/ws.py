@@ -726,6 +726,18 @@ class LiveSession:
         user = self.db.get(User, self.user_id)
         if user is None:
             return raw_answer, None
+        # Every answer is graded by the LLM: cap it per learner so one socket
+        # cannot drain the shared provider quota (the HTTP routes have the same).
+        import os
+        if os.getenv("AI_RATE_LIMITS", "true").strip().lower() not in ("0", "false", "no", "off"):
+            from fastapi import HTTPException
+            from modules.backend.src.deps import RateLimiter
+            try:
+                RateLimiter(max_calls=60, window_sec=600, scope="ai_live_answer").check(self.db, f"u:{user.id}")
+            except HTTPException:
+                hi = (getattr(self.lesson, "language", "") or "").startswith("hi")
+                return raw_answer, ("आप बहुत तेज़ी से उत्तर भेज रहे हैं — कुछ पल रुककर फिर कोशिश करें।" if hi
+                                    else "You're answering very fast — please wait a moment and try again.")
         decision = await self._run(safety_service.guard, self.db, user, raw_answer, "learner_message",
                                    lesson_id=self.lesson_id)
         if decision is None:
