@@ -85,7 +85,6 @@ export function IslandNav() {
             <Button href={portalFor(user)} size="sm">{compact ? t("nav.dashboard") : t("nav.openApp")}</Button>
           ) : (
             <>
-              {!compact && <Button href="/teacher/login" size="sm" variant="ghost" className="hidden lg:inline-flex">{t("nav.forStaff")}</Button>}
               {!compact && <Button href="/login" size="sm" variant="ghost" className="hidden sm:inline-flex">{t("nav.signIn")}</Button>}
               <Button href="/signup" size="sm" className={compact ? "rounded-full" : ""}>{t("nav.getStarted")}</Button>
             </>

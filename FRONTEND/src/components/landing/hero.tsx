@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { motion, useMotionValueEvent, useScroll, useTransform } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowRight, BookOpenCheck, GraduationCap, Languages, UserRoundCheck } from "lucide-react";
+import { ArrowDown, ArrowRight, BookOpenCheck, Languages, LogIn, UserRoundCheck } from "lucide-react";
 import { DEMO_TEACHERS } from "@/lib/demo";
 import { PlaneMark } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
@@ -99,7 +99,7 @@ export function Hero() {
           </motion.p>
           <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.85, duration: 0.6 }} className="mt-8 flex flex-wrap gap-3">
             <Button href="/signup" size="lg" icon={<ArrowRight className="h-4 w-4" />}>{t("hero.cta")}</Button>
-            <Button href="/teacher/login" size="lg" variant="outline" icon={<GraduationCap className="h-4 w-4" />}>{lang === "hi" ? "मैं शिक्षक हूँ" : "I'm a teacher"}</Button>
+            <Button href="/login" size="lg" variant="outline" icon={<LogIn className="h-4 w-4" />}>{lang === "hi" ? "साइन इन — छात्र, शिक्षक या एडमिन" : "Sign in — student, teacher or admin"}</Button>
           </motion.div>
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.1 }} className="mt-5 max-w-xl">
             <p className="text-xs font-semibold uppercase tracking-wider text-ink-3">{lang === "hi" ? "डेमो शिक्षक के रूप में देखें" : "Peek in as a demo teacher"}</p>
