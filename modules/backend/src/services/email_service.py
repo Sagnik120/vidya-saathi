@@ -103,6 +103,8 @@ class EmailService:
 
     def _send_via_resend(self, to_email: str, subject: str, html: str, text: str) -> tuple[bool, str]:
         try:
+            from modules.mlops.src.rate_limit import limiter
+            limiter("email").acquire()  # Resend's free tier allows a few requests per second
             resp = httpx.post(
                 "https://api.resend.com/emails",
                 headers={"Authorization": f"Bearer {settings.resend_api_key}"},
@@ -131,6 +133,8 @@ class EmailService:
         msg.add_alternative(html, subtype="html")
 
         try:
+            from modules.mlops.src.rate_limit import limiter
+            limiter("email").acquire()
             context = ssl.create_default_context()
             if settings.smtp_port == 465:
                 with smtplib.SMTP_SSL(
