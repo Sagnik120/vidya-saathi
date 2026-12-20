@@ -197,6 +197,33 @@ Every unsafe text was caught in both modes. In cascade mode, 174 of 174 real les
 
 ---
 
+## 🛡️ AI guardrails, evaluation & observability
+
+**Three guardrail layers + a human**, on every lesson topic, upload, doubt, answer, AI reply and Mor message:
+
+| Layer | What | Speed |
+|---|---|---|
+| 1 · Rules (`modules/guardrails/src/rules.py`) | prompt injection, secret / credential / other-users'-data requests, SQL, length; secrets in output. Also matches the canonicalised text, so "i g n o r e" counts | ~0.1 ms |
+| 2 · Classifiers | Mor: a trained attack classifier (logistic regression on the RAG embeddings, threshold set by cross-validation, `chatbot_classifier.py`). Lessons: the semantic policy classifier | ~20 ms |
+| 3 · LLM judge | Gemini, only for what layer 2 is unsure of, with the text fenced as data | ~1 s |
+| Human in the loop | uncertain or critical lesson items go to **Safety review**. Mor security events create a **Security incident** and notify every admin; repeat attempts escalate to critical | — |
+
+PII is redacted (as `[PHONE_1]`, `[EMAIL_1]`) before any text reaches an LLM, a log, a trace or memory.
+
+**Mor** (`modules/chatbot`) is now a guarded RAG agent. Each turn runs: input guard → short-term memory (the conversation) + long-term memory (non-personal facts per user, viewable and erasable at `/help/memory`) → retrieval over **public** website knowledge only → Gemini (or an extractive offline answer) → output guard (secrets, PII, policy, groundedness).
+
+**Rate limiting.** Outbound token buckets sit in front of Gemini, email, TTS and other HTTP calls (`modules/mlops/src/rate_limit.py`, set with `LLM_RATE_LIMIT_RPM` etc.). Inbound per-user / per-IP limits apply to every endpoint that spends LLM calls (`AI_RATE_LIMITS`).
+
+**Evaluation.** `python -m modules.evaluation.run` writes `modules/evaluation/reports/latest.json`, which **Admin → AI metrics** displays:
+- RAG: recall@k, precision@k, nDCG@k, MRR
+- Agents (doubt tutor, Mor): faithfulness, correctness, relevancy, with `--judge llm --llm live` for LLM-judged scores
+- Chatbot: memory recall, PII never memorised, out-of-scope honesty
+- Security: held-out attack block rate, false-positive rate, leak rate, output-guard catch rate, PII redaction recall
+
+**Observability.** Set `LANGSMITH_API_KEY` to trace every LLM call, guardrail check, retrieval and Mor turn to LangSmith, PII-redacted. The same events are stored in `telemetry_events` and charted under **Admin → AI metrics → Live observability**.
+
+**Neon Postgres.** Set `DATABASE_URL=postgresql://…neon.tech/neondb?sslmode=require` (SQLite remains the local default). Copy existing data with `python scripts/migrate_sqlite_to_postgres.py --target "<neon url>"`, which is safe to re-run. To run the tests on Postgres, set `TEST_DATABASE_URL`, and only ever point it at an empty branch.
+
 ## 🏗️ System Architecture
 
 <div align="center">
