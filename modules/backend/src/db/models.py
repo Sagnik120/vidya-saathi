@@ -698,3 +698,30 @@ class TelemetryEvent(Base):
     latency_ms: Mapped[Optional[float]] = mapped_column(Float)
     attrs: Mapped[Optional[dict]] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, nullable=False, index=True)
+
+
+class StudySource(Base, TimestampMixin):
+    """A study source the student brings: a YouTube lecture, the teacher's slides,
+    a textbook or notes. Parsed once into citable passages, each with its exact
+    place (second of the video, slide number, page, section) so the tutor and
+    the test review can cite it like the lesson videos."""
+
+    __tablename__ = "study_sources"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    # youtube | slides | textbook | notes
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    url: Mapped[Optional[str]] = mapped_column(String(600))
+    video_id: Mapped[Optional[str]] = mapped_column(String(20))
+    filename: Mapped[Optional[str]] = mapped_column(String(300))
+    file_path: Mapped[Optional[str]] = mapped_column(String(600))
+    subject: Mapped[Optional[str]] = mapped_column(String(60))
+    chapter: Mapped[Optional[str]] = mapped_column(String(300))
+    # ready | failed
+    status: Mapped[str] = mapped_column(String(20), default="ready", nullable=False)
+    error: Mapped[Optional[str]] = mapped_column(Text)
+    # [{"text", "t_start", "t_end", "page", "slide", "section"}]
+    passages: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    meta: Mapped[Optional[dict]] = mapped_column(JSON)

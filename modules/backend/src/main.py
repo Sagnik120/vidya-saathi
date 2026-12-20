@@ -18,6 +18,7 @@ from modules.backend.src.api.auth_routes import router as auth_router
 from modules.backend.src.api.curriculum_routes import router as curriculum_router
 from modules.backend.src.api.doubt_routes import router as doubt_router
 from modules.backend.src.api.learning_routes import router as learning_router
+from modules.backend.src.api.library_routes import router as library_router
 from modules.backend.src.api.notification_routes import router as notification_router
 from modules.backend.src.api.test_routes import router as test_router
 from modules.backend.src.api.dashboard_routes import router as dashboard_router
@@ -207,6 +208,7 @@ app.include_router(doubt_router, prefix=api)
 app.include_router(test_router, prefix=api)
 app.include_router(notification_router, prefix=api)
 app.include_router(learning_router, prefix=api)
+app.include_router(library_router, prefix=api)
 
 
 @app.get("/health", tags=["system"])
