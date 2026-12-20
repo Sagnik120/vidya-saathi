@@ -175,7 +175,7 @@ def incidents(status: Optional[str] = Query(default="open"), _: User = Depends(r
     rows = db.scalars(q.order_by(SecurityIncident.created_at.desc()).limit(200)).all()
     rows = sorted(rows, key=lambda r: r.severity != "critical")
     counts = dict(db.execute(select(SecurityIncident.status, func.count()).group_by(SecurityIncident.status)).all())
-    return {"items": [as_dict(r) for r in rows], "counts": counts}
+    return {"items": [as_dict(r, db) for r in rows], "counts": counts}
 
 
 class IncidentDecision(BaseModel):
@@ -190,4 +190,23 @@ def decide_incident(incident_id: str, payload: IncidentDecision, reviewer: User 
     row = db.get(SecurityIncident, incident_id)
     if not row:
         raise HTTPException(status_code=404, detail="Incident not found.")
-    return as_dict(resolve(db, row, reviewer, payload.status, payload.note))
+    return as_dict(resolve(db, row, reviewer, payload.status, payload.note), db)
+
+
+class UserAction(BaseModel):
+    action: str = Field(pattern="^(warn|suspend|reactivate)$")
+    note: str = Field(default="", max_length=300)
+
+
+@router.post("/incidents/{incident_id}/action")
+def incident_user_action(incident_id: str, payload: UserAction, admin: User = Depends(require_system_admin),
+                         db: Session = Depends(get_db, scope="function")):
+    """Act on the account behind an incident: warn, suspend (signs out everywhere) or reactivate."""
+    from modules.chatbot.src.incidents import act_on_user
+    row = db.get(SecurityIncident, incident_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Incident not found.")
+    try:
+        return act_on_user(db, row, admin, payload.action, payload.note)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))

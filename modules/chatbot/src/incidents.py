@@ -66,12 +66,70 @@ def _notify_admins(db: Session, row: SecurityIncident, repeat: int) -> None:
                                 link="/admin?tab=ai&section=incidents"))
 
 
-def as_dict(row: SecurityIncident) -> dict:
-    return {"id": row.id, "source": row.source, "kind": row.kind, "severity": row.severity, "layer": row.layer,
-            "text": row.text_redacted, "status": row.status, "guest": row.user_id is None,
-            "reviewer_note": row.reviewer_note,
-            "created_at": row.created_at.isoformat() if row.created_at else None,
-            "reviewed_at": row.reviewed_at.isoformat() if row.reviewed_at else None}
+def offender(db: Session, row: SecurityIncident) -> Optional[dict]:
+    """Who triggered it, for the admin: account details plus their incident history.
+    Guests have no account, only a hashed caller key (attempts are still grouped by it)."""
+    who = SecurityIncident.user_id == row.user_id if row.user_id else SecurityIncident.client_key == row.client_key
+    if not row.user_id and not row.client_key:
+        return None
+    total = db.scalar(select(func.count()).select_from(SecurityIncident).where(who)) or 0
+    first = db.scalar(select(func.min(SecurityIncident.created_at)).where(who))
+    info: dict = {"incident_count": total, "first_seen": first.isoformat() if first else None}
+    if not row.user_id:
+        return {**info, "guest": True, "caller": (row.client_key or "")[:10]}
+    u = db.get(User, row.user_id)
+    if u is None:
+        return {**info, "guest": False, "deleted": True}
+    return {**info, "guest": False, "id": u.id, "name": u.full_name, "email": u.email, "role": u.role,
+            "grade": u.grade, "board": u.board, "is_active": u.is_active,
+            "joined": u.created_at.isoformat() if u.created_at else None,
+            "last_login": u.last_login_at.isoformat() if u.last_login_at else None}
+
+
+def as_dict(row: SecurityIncident, db: Optional[Session] = None) -> dict:
+    out = {"id": row.id, "source": row.source, "kind": row.kind, "severity": row.severity, "layer": row.layer,
+           "text": row.text_redacted, "status": row.status, "guest": row.user_id is None,
+           "reviewer_note": row.reviewer_note,
+           "created_at": row.created_at.isoformat() if row.created_at else None,
+           "reviewed_at": row.reviewed_at.isoformat() if row.reviewed_at else None}
+    if db is not None:
+        out["user"] = offender(db, row)
+    return out
+
+
+ACTIONS = ("warn", "suspend", "reactivate")
+
+
+def act_on_user(db: Session, row: SecurityIncident, admin: User, action: str, note: str = "") -> dict:
+    """Admin action against the account behind an incident.
+    warn: a notification to the user. suspend: account disabled and every session
+    signed out. reactivate: undo a suspension. Admin accounts cannot be suspended here."""
+    if action not in ACTIONS:
+        raise ValueError("Unknown action.")
+    if not row.user_id:
+        raise ValueError("This came from a guest (not signed in): there is no account to act on.")
+    u = db.get(User, row.user_id)
+    if u is None:
+        raise ValueError("That account no longer exists.")
+    if u.id == admin.id or (u.role == "admin" and action == "suspend"):
+        raise ValueError("Admin accounts can't be suspended from here.")
+    reason = (note or "").strip()[:300]
+    if action == "warn":
+        db.add(Notification(user_id=u.id, kind="security", title="⚠️ Warning from the VidyaSaathi team",
+                            body="A message you sent to Mor broke our safety rules (" + row.kind.replace("_", " ")
+                                 + "). Repeated attempts will suspend your account." + (f" Note: {reason}" if reason else "")))
+    elif action == "suspend":
+        u.is_active = False
+        u.token_version += 1  # signs the user out everywhere, immediately
+    else:
+        u.is_active = True
+    stamp = f"[{action} by {admin.full_name}]" + (f" {reason}" if reason else "")
+    row.reviewer_note = ((row.reviewer_note + "\n") if row.reviewer_note else "") + stamp
+    if row.status == "open":
+        row.status, row.reviewer_id, row.reviewed_at = "resolved", admin.id, datetime.now(timezone.utc)
+    db.flush()
+    logger.warning("Admin %s applied %s to user %s (incident %s)", admin.id, action, u.id, row.id)
+    return as_dict(row, db)
 
 
 def resolve(db: Session, row: SecurityIncident, reviewer: User, status: str, note: str = "") -> SecurityIncident:

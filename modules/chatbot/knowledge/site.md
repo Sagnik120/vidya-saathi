@@ -32,7 +32,7 @@ The course map colours every concept by mastery, and a 7-day plan suggests what 
 Teachers set what they teach (board, class, subject) and which classes they are class teacher of. Their desk shows their students' progress, open doubts, live classrooms and tests.
 
 ## Admins
-Admins see the school overview, every user, AI quality and evaluation metrics, system health, and the safety review queue where held or refused content is checked by a person.
+Admins see the school overview, every user, AI quality and evaluation metrics, system health, and the safety review queue where held or refused content is checked by a person. Security incidents (prompt-injection attempts, requests for secrets or other users' data) are under Admin → AI metrics → Security incidents: each shows who sent it (name, email, role, class, how many times they have tried), and the admin can confirm or dismiss it, send the user a warning, suspend the account (signs them out everywhere) or reactivate it.
 
 ## Safety and privacy
 Every lesson topic, uploaded file, doubt, answer and AI-written text passes through layered guardrails: fast rules, a policy classifier and an AI judge, with uncertain cases sent to a person. Personal information such as phone numbers and emails is replaced with placeholders before any text reaches an AI model. Mor never shares any user's personal details, passwords, or system secrets.
