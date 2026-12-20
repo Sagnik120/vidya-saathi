@@ -20,7 +20,7 @@ export function TeachingPicker({ teaching, classes, onChange }: {
   const { lang } = useI18n();
   const hi = lang === "hi";
   const info = useQuery({ queryKey: ["boards"], queryFn: api.boards, staleTime: Infinity });
-  const grades = info.data?.grades ?? ["6", "7", "8", "9", "10"];
+  const grades = useMemo(() => info.data?.grades ?? ["6", "7", "8", "9", "10"], [info.data]);
   const subject = teaching[0]?.subject ?? "";
   const allSubjects = useMemo(() => {
     const set = new Set<string>();

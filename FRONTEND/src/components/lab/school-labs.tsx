@@ -135,7 +135,7 @@ export const SIMS: Sim[] = [
       const Cc = 180 - A - B;
       if (Cc <= 0) return { svg: <Txt x={W / 2} y={H / 2} size={16} fill={C.rose}>A + B ≥ 180° — no triangle possible!</Txt>, readouts: [["A + B", `${A + B}°`], ["C", "—"]] };
       const base = 300, ra = (A * Math.PI) / 180, rb = (B * Math.PI) / 180;
-      const x0 = 110, y0 = 220, x1 = x0 + base;
+      const x0 = 110, y0 = 220;
       const h = (base * Math.sin(ra) * Math.sin(rb)) / Math.sin(ra + rb);
       const px = x0 + h / Math.tan(ra);
       const sc = Math.min(1, 190 / h);
