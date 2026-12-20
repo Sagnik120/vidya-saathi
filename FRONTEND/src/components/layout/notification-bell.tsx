@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -40,7 +40,7 @@ export function NotificationBell({ className }: { className?: string; align?: "l
   const panel = useRef<HTMLDivElement>(null);
   const seen = useRef<Set<string> | null>(null);
   const q = useQuery({ queryKey: ["notifications"], queryFn: api.notifications, refetchInterval: 20000 });
-  const items = q.data?.items ?? [];
+  const items = useMemo(() => q.data?.items ?? [], [q.data]);
   const unread = q.data?.unread ?? 0;
 
   // Only genuinely new events pop up as toasts, and each one only once per session —

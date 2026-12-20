@@ -12,8 +12,9 @@ import { RichText } from "@/components/ui/rich-text";
 import { Peacock } from "@/components/brand/peacock";
 import { cn, EASE } from "@/lib/utils";
 
-type Msg = { from: "bot" | "me"; text: string; link?: string | null; label?: string | null; at: number };
+type Msg = { from: "bot" | "me"; text: string; link?: string | null; label?: string | null; at: number; sources?: string[]; memory?: boolean };
 const STORE = "vidyasaathi.mor";
+const CONV = "vidyasaathi.mor.conv";
 
 /** Quick-action cards by role: [emoji, label en, label hi, message to send]. */
 const CARDS: Record<string, Array<[string, string, string, string]>> = {
@@ -38,6 +39,14 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [openedAt] = useState(() => Date.now());
+  // Short-term memory lives on the server under this id; the browser only keeps the id.
+  const conv = useRef<string | undefined>(undefined);
+  useEffect(() => { try { conv.current = sessionStorage.getItem(CONV) ?? undefined; } catch { /* storage blocked */ } }, []);
+  const clearChat = () => {
+    setMsgs([]);
+    conv.current = undefined;
+    try { sessionStorage.removeItem(CONV); } catch { /* storage blocked */ }
+  };
 
   // Keep the conversation for this browser session.
   useEffect(() => { try { const s = sessionStorage.getItem(STORE); if (s) setMsgs(JSON.parse(s)); } catch { /* storage blocked */ } }, []);
@@ -62,9 +71,12 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
     setV("");
     setBusy(true);
     try {
-      const r = await api.helpChat(text, lang, pathname ?? undefined);
+      const r = await api.helpChat(text, lang, pathname ?? undefined, conv.current);
+      conv.current = r.conversation_id;
+      try { sessionStorage.setItem(CONV, r.conversation_id); } catch { /* storage blocked */ }
       await new Promise((ok) => setTimeout(ok, 350)); // a beat of "typing" feels more natural
-      setMsgs((m) => [...m, { from: "bot", text: r.reply, link: r.link, label: r.label, at: Date.now() }]);
+      setMsgs((m) => [...m, { from: "bot", text: r.reply, link: r.link, label: r.label, at: Date.now(),
+        sources: (r.sources ?? []).slice(0, 2).map((s) => s.title.replace(/\s*\(.*\)$/, "")), memory: r.memory_used > 0 }]);
     } catch {
       setMsgs((m) => [...m, { from: "bot", at: Date.now(), text: hi ? "उफ़! मेरे पंख उलझ गए — सर्वर तक नहीं पहुँच पाया। 🦚" : "Oops, my feathers got tangled — I couldn't reach the server. 🦚" }]);
     } finally { setBusy(false); }
@@ -90,7 +102,7 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
                   <p className="font-display text-xl leading-tight">{hi ? "मोर · आपका गाइड" : "Mor · your guide"}</p>
                   <p className="flex items-center gap-1.5 text-xs text-white/85"><span className="h-1.5 w-1.5 rounded-full bg-[#9be7a0]" />{hi ? "ऑनलाइन · थोड़ा नखरीला" : "Online · slightly dramatic"}</p>
                 </div>
-                {msgs.length > 0 && <button onClick={() => setMsgs([])} className="grid h-8 w-8 place-items-center rounded-xl hover:bg-white/15" aria-label="clear" title={hi ? "चैट साफ़ करें" : "Clear chat"}><Eraser className="h-4 w-4" /></button>}
+                {msgs.length > 0 && <button onClick={clearChat} className="grid h-8 w-8 place-items-center rounded-xl hover:bg-white/15" aria-label="clear" title={hi ? "चैट साफ़ करें" : "Clear chat"}><Eraser className="h-4 w-4" /></button>}
                 <button onClick={() => setOpen(false)} className="grid h-8 w-8 place-items-center rounded-xl hover:bg-white/15" aria-label="close"><X className="h-4 w-4" /></button>
                 <svg className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 opacity-15" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="#fff" /></svg>
               </div>
@@ -106,6 +118,9 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
                         <Link href={m.link} onClick={() => setOpen(false)} className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-sky-50 px-2.5 py-1 text-xs font-semibold text-sky-700 hover:bg-sky-100">
                           {m.label || (hi ? "वहाँ चलें" : "Take me there")}<ArrowRight className="h-3 w-3" />
                         </Link>
+                      )}
+                      {m.from === "bot" && !!m.sources?.length && (
+                        <p className="mt-1.5 text-[0.62rem] text-ink-3">{hi ? "स्रोत" : "From"}: {m.sources.join(" · ")}{m.memory ? (hi ? " · आपकी याद से" : " · remembered you") : ""}</p>
                       )}
                       <p className={cn("mt-1 text-[0.62rem]", m.from === "me" ? "text-white/70" : "text-ink-3")}>{time(m.at)}</p>
                     </div>
@@ -140,7 +155,7 @@ export function HelpPanel({ onClose }: { onClose: () => void }) {
                 </div>
               )}
               <form onSubmit={(e) => { e.preventDefault(); void ask(v); }} className="flex gap-2 bg-surface p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-                <input ref={input} value={v} onChange={(e) => setV(e.target.value)} maxLength={600} placeholder={hi ? "मोर से पूछिए…" : "Ask Mor anything…"}
+                <input ref={input} value={v} onChange={(e) => setV(e.target.value)} maxLength={1500} placeholder={hi ? "मोर से पूछिए…" : "Ask Mor anything…"}
                   className="h-11 min-w-0 flex-1 rounded-2xl border border-line-2 bg-paper px-3.5 text-sm outline-none transition-colors focus:border-sky-500 focus:bg-surface" />
                 <motion.button whileTap={{ scale: 0.9 }} type="submit" disabled={busy || !v.trim()} className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-sky-600 text-white disabled:opacity-50" aria-label="send"><Send className="h-4 w-4" /></motion.button>
               </form>
