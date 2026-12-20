@@ -125,6 +125,29 @@ def oembed_title(video_id: str, timeout: float = 5.0) -> Optional[str]:
         return None
 
 
+def _best_transcript(api, video_id: str) -> list[tuple[float, float, str]]:
+    """The most useful caption track of a video: human English, auto English, Hindi,
+    then any language (translated to English when YouTube offers it)."""
+    tracks = list(api.list(video_id))
+    if not tracks:
+        return []
+
+    def rank(t) -> tuple:
+        code = (t.language_code or "").lower()
+        return (0 if code.startswith("en") else 1 if code.startswith("hi") else 2, 1 if t.is_generated else 0)
+
+    tracks.sort(key=rank)
+    choice = tracks[0]
+    if not choice.language_code.lower().startswith(("en", "hi")) and getattr(choice, "is_translatable", False):
+        try:
+            choice = choice.translate("en")
+        except Exception:
+            pass
+    fetched = choice.fetch()
+    return [(float(s.start), float(s.start + s.duration), " ".join(html.unescape(s.text).split()))
+            for s in fetched if s.text and s.text.strip()]
+
+
 def fetch_youtube(video_id: str, timeout: float = 8.0) -> tuple[Optional[str], list[tuple[float, float, str]]]:
     """(title, cues) from YouTube. Either may be empty: the network and YouTube are not guaranteed."""
     title: Optional[str] = None
@@ -146,10 +169,7 @@ def fetch_youtube(video_id: str, timeout: float = 8.0) -> tuple[Optional[str], l
             try:  # the maintained library, when installed, handles YouTube's changes best
                 from youtube_transcript_api import YouTubeTranscriptApi  # type: ignore
 
-                api = YouTubeTranscriptApi()
-                fetched = api.fetch(video_id, languages=["en", "en-IN", "hi"])
-                cues = [(float(s.start), float(s.start + s.duration), " ".join(html.unescape(s.text).split()))
-                        for s in fetched if s.text and s.text.strip()]
+                cues = _best_transcript(YouTubeTranscriptApi(), video_id)
                 if cues:
                     return title, cues
             except Exception:

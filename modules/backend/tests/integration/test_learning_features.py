@@ -272,3 +272,16 @@ def test_well_known_topic_fades_and_comes_back_for_review(client):
     assert node["state"] == "fading" and node["mastery"] < learning.FADING
     plan = client.get(f"{API}/learning/plan", headers=hdr(s)).json()
     assert any(t["type"] == "review" and t["topic_id"] == topic["id"] for d in plan["days"] for t in d["tasks"])
+
+
+def test_lesson_transcript_with_and_without_captions(client):
+    s = make_student()
+    lesson_id, _ = taught_lesson(s, with_captions=True)
+    r = client.get(f"{API}/learning/transcript", params={"lesson_id": lesson_id, "node_id": "n1"}, headers=hdr(s)).json()
+    assert r["approx"] is False and r["cues"][3]["t"] == 15.0 and r["cues"][3]["text"].startswith("Displacement")
+    assert r["has_video"] is False and r["key_points"]
+    plain, _ = taught_lesson(s, with_captions=False)
+    r2 = client.get(f"{API}/learning/transcript", params={"lesson_id": plain, "node_id": "n1"}, headers=hdr(s)).json()
+    assert r2["approx"] is True and r2["cues"][0]["t"] == 0 and all(a["t"] <= b["t"] for a, b in zip(r2["cues"], r2["cues"][1:]))
+    other = make_student()
+    assert client.get(f"{API}/learning/transcript", params={"lesson_id": lesson_id, "node_id": "n1"}, headers=hdr(other)).status_code == 404

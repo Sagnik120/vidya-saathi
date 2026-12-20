@@ -31,6 +31,14 @@ const NAV: Array<{ href: string; key: MessageKey; icon: React.ReactNode }> = [
   { href: "/profile", key: "nav.profile", icon: <UserRound className="h-[18px] w-[18px]" /> },
 ];
 
+// Desktop sidebar for learners: grouped so all of it fits on one screen, no scrolling.
+const GROUPS: Array<{ en: string; hi: string; hrefs: string[] }> = [
+  { en: "Learn", hi: "सीखें", hrefs: ["/dashboard", "/new", "/path", "/map", "/lessons", "/progress"] },
+  { en: "Get help", hi: "मदद", hrefs: ["/tutor", "/library", "/doubts"] },
+  { en: "Practice", hi: "अभ्यास", hrefs: ["/tests", "/lab"] },
+];
+const TIGHT = "[@media(max-height:820px)]:py-1.5 [@media(max-height:720px)]:py-1";
+
 /** Signed-out visitors go to login, which sends them back here afterwards. */
 export function useRequireAuth() {
   const { ready, signedIn } = useAuth();
@@ -47,7 +55,7 @@ export function useRequireAuth() {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const allowed = useRequireAuth();
   const { user, signOut } = useAuth();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const pathname = usePathname();
   const params = useSearchParams();
   const router = useRouter();
@@ -77,25 +85,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[264px_1fr]">
       {/* desktop sidebar */}
-      <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-paper px-4 py-5 lg:flex">
-        <div className="flex items-center justify-between gap-2 px-2">
+      <aside className="sticky top-0 hidden h-dvh flex-col overflow-hidden border-r border-line bg-paper px-4 py-4 lg:flex">
+        <div className="flex shrink-0 items-center justify-between gap-2 px-2">
           <Link href={portalFor(user)}><Logo size={32} /></Link>
           <NotificationBell />
         </div>
         {staff && <span className="mx-2 mt-3 inline-flex w-fit items-center gap-1.5 rounded-full bg-ink px-2.5 py-0.5 text-[0.7rem] font-semibold text-white"><Shield className="h-3 w-3" />{t(user?.role === "admin" ? "staff.admin" : "staff.teacher")}</span>}
         <button
           onClick={() => palette.setOpen(true)}
-          className="mt-6 flex items-center gap-2 rounded-2xl border border-line bg-surface px-3 py-2.5 text-sm text-ink-3 shadow-[var(--shadow-soft)] transition-colors hover:text-ink"
+          className="mt-4 flex shrink-0 items-center gap-2 rounded-2xl border border-line bg-surface px-3 py-2 text-sm text-ink-3 shadow-[var(--shadow-soft)] transition-colors hover:text-ink [@media(max-height:720px)]:mt-3"
         >
           <Search className="h-4 w-4" />
           <span className="flex-1 text-left">{t("nav.command")}</span>
           <kbd className="rounded-md border border-line bg-paper-2 px-1.5 text-[0.68rem]">⌘K</kbd>
         </button>
-        <nav className="no-scrollbar mt-5 flex min-h-0 flex-col gap-1 overflow-y-auto">
-          {nav.map((item) => {
+        <nav className="no-scrollbar mt-3 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
+          {(staff ? [{ en: "", hi: "", hrefs: nav.map((n) => n.href) }] : GROUPS).map((g) => [
+            g.en ? <p key={`g-${g.en}`} className="mt-2 px-3 pb-0.5 text-[0.62rem] font-semibold uppercase tracking-[0.16em] text-ink-3 first:mt-0 [@media(max-height:720px)]:mt-1">{lang === "hi" ? g.hi : g.en}</p> : null,
+            ...nav.filter((n) => g.hrefs.includes(n.href)).map((item) => {
             const active = isActive(item.href);
             return (
-              <Link key={item.href} href={item.href} className={cn("relative flex items-center gap-3 rounded-2xl px-3 py-2.5 text-[0.95rem] transition-colors", active ? "text-ink" : "text-ink-2 hover:text-ink")}>
+              <Link key={item.href} href={item.href} className={cn("relative flex items-center gap-3 rounded-2xl px-3 py-2 text-[0.92rem] transition-colors", TIGHT, active ? "text-ink" : "text-ink-2 hover:text-ink")}>
                 {active && (
                   <motion.span layoutId="nav-pill" className="absolute inset-0 rounded-2xl border border-line bg-surface shadow-[var(--shadow-soft)]" transition={{ type: "spring", stiffness: 420, damping: 34 }}>
                     <span className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-sky-600" />
@@ -105,16 +115,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span className="relative">{t(item.key)}</span>
               </Link>
             );
-          })}
+          })])}
         </nav>
-        <div className="mt-auto space-y-3">
+        <div className="mt-3 shrink-0 space-y-2">
           <LanguageToggle className="w-fit" />
-          <div className="flex items-center gap-3 rounded-2xl border border-line bg-surface p-2.5">
-            <Avatar user={user} size={38} />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{user?.full_name}</p>
-              <p className="truncate text-xs text-ink-3">{user?.email}</p>
-            </div>
+          <div className="flex items-center gap-2.5 rounded-2xl border border-line bg-surface p-2">
+            <Link href="/profile" className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl hover:opacity-80" title={t("nav.profile")}>
+              <Avatar user={user} size={34} />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">{user?.full_name}</p>
+                <p className="truncate text-xs text-ink-3">{user?.email}</p>
+              </div>
+            </Link>
             <button onClick={() => void signOut()} className="grid h-8 w-8 place-items-center rounded-xl text-ink-3 hover:bg-paper-2 hover:text-rose" aria-label={t("nav.signOut")} title={t("nav.signOut")}>
               <LogOut className="h-4 w-4" />
             </button>

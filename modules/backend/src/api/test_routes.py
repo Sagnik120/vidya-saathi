@@ -44,6 +44,26 @@ class TestIn(BaseModel):
     questions: list[QuestionIn] = Field(min_length=1, max_length=100)
 
 
+def _norm(q: dict, i: int = 0) -> dict:
+    """A stored question in the current shape, whatever wrote it (older seeds used "points",
+    left out "type"/"topic", or stored a bare int answer)."""
+    answer = q.get("answer", [])
+    answer = [answer] if isinstance(answer, int) else [int(a) for a in (answer or []) if str(a).lstrip("-").isdigit()]
+    options = [str(o) for o in (q.get("options") or [])]
+    marks = q.get("marks", q.get("points", 1))
+    try:
+        marks = float(marks) if float(marks) > 0 else 1.0
+    except (TypeError, ValueError):
+        marks = 1.0
+    qtype = q.get("type") if q.get("type") in ("mcq", "msq") else ("msq" if len(answer) > 1 else "mcq")
+    return {**q, "id": str(q.get("id") or f"q{i}"), "text": str(q.get("text") or ""), "type": qtype,
+            "options": options, "answer": answer, "topic": q.get("topic") or "", "marks": marks}
+
+
+def _qs(t: ClassTest) -> list[dict]:
+    return [_norm(q, i) for i, q in enumerate(t.questions or []) if isinstance(q, dict)]
+
+
 def _is_teacher(u: User) -> bool:
     return u.role in ("teacher", "admin")
 
@@ -59,12 +79,12 @@ def _grade(q: dict, picked: list[int]) -> float:
 
 
 def _test_out(t: ClassTest, reveal: bool, attempt: Optional[TestAttempt] = None, teacher: Optional[User] = None) -> dict:
-    qs = [{k: v for k, v in q.items() if reveal or k != "answer"} for q in t.questions]
+    qs = [{k: v for k, v in q.items() if reveal or k != "answer"} for q in _qs(t)]
     return {
         "id": t.id, "board": t.board, "grade": t.grade, "subject": t.subject, "title": t.title,
         "duration_min": t.duration_min, "due_at": t.due_at.isoformat() if t.due_at else None,
-        "created_at": t.created_at.isoformat(), "question_count": len(t.questions),
-        "max_score": sum(q["marks"] for q in t.questions), "questions": qs,
+        "created_at": t.created_at.isoformat(), "question_count": len(qs),
+        "max_score": sum(q["marks"] for q in _qs(t)), "questions": qs,
         "teacher": {"id": teacher.id, "full_name": teacher.full_name} if teacher else None,
         "attempt": ({"score": attempt.score, "max_score": attempt.max_score,
                      "pct": round(100 * attempt.score / attempt.max_score) if attempt.max_score else 0,
@@ -150,8 +170,8 @@ def submit(test_id: str, payload: SubmitIn, user: User = Depends(get_current_use
         raise HTTPException(status_code=403, detail="This test isn't for your class.")
     if db.scalars(select(TestAttempt).where(TestAttempt.test_id == t.id, TestAttempt.student_id == user.id)).first():
         raise HTTPException(status_code=409, detail="You've already submitted this test.")
-    score = sum(_grade(q, payload.answers.get(q["id"], [])) for q in t.questions)
-    max_score = sum(q["marks"] for q in t.questions)
+    score = sum(_grade(q, payload.answers.get(q["id"], [])) for q in _qs(t))
+    max_score = sum(q["marks"] for q in _qs(t))
     a = TestAttempt(test_id=t.id, student_id=user.id, answers=payload.answers, score=round(score, 2),
                     max_score=max_score, time_taken_sec=payload.time_taken_sec)
     db.add(a)
@@ -219,7 +239,7 @@ def leaderboard(test_id: str, user: User = Depends(get_current_user), db: Sessio
 
 def _student_detail(t: ClassTest, a: TestAttempt) -> dict:
     per_q, topics = [], defaultdict(lambda: [0.0, 0.0])
-    for q in t.questions:
+    for q in _qs(t):
         got = _grade(q, a.answers.get(q["id"], []))
         per_q.append({"id": q["id"], "text": q["text"], "type": q["type"], "options": q["options"], "answer": q["answer"],
                       "picked": a.answers.get(q["id"], []), "marks": q["marks"], "got": got, "correct": got == q["marks"],
@@ -282,7 +302,7 @@ def report(test_id: str, user: User = Depends(get_current_user), db: Session = D
                 "time_taken_sec": a.time_taken_sec, **detail}
 
     per_q = []
-    for q in t.questions:
+    for q in _qs(t):
         got = [_grade(q, a.answers.get(q["id"], [])) for a, _ in ranked]
         wrong_picks = defaultdict(int)
         for a, _ in ranked:

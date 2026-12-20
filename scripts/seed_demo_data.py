@@ -240,7 +240,7 @@ def seed(db, n_students: int) -> None:
         subj = (t.teaching_json or [{}])[0].get("subject", "Mathematics")
         for grade in ("9", "10"):
             qs = [{"id": f"q{i}", "text": f"{subj} question {i + 1}", "options": ["A", "B", "C", "D"],
-                   "answer": [R.randint(0, 3)], "points": 1} for i in range(8)]
+                   "answer": [R.randint(0, 3)], "type": "mcq", "topic": subj, "marks": 1} for i in range(8)]
             test = ClassTest(teacher_id=t.id, board="CBSE", grade=grade, subject=subj,
                              title=f"{subj} — weekly check", duration_min=20, questions=qs,
                              created_at=ago(R.uniform(2, 20)), due_at=NOW + timedelta(days=R.randint(-3, 7)))

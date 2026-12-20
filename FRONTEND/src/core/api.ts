@@ -334,6 +334,10 @@ export const api = {
   },
   deleteLibrarySource: (id: string) => request<{ ok: boolean }>(`/library/${enc(id)}`, { method: "DELETE" }),
   libraryFileUrl: (id: string) => `/api/v1/library/${enc(id)}/file`,
+  lessonTranscript: (lessonId: string, nodeId: string) =>
+    request<{ lesson_id: string; lesson_title: string; node_id: string; concept: string; approx: boolean; has_video: boolean;
+      cues: Array<{ t: number; end?: number | null; text: string }>; key_points: string[]; example?: string | null }>(
+      `/learning/transcript?lesson_id=${enc(lessonId)}&node_id=${enc(nodeId)}`),
   librarySearch: (q: string) => request<EvidenceResult>(`/library/search/find?q=${enc(q)}`),
 
   // learning insights: proof finder, mistake review, course map, study plan

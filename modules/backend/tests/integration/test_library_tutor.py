@@ -375,3 +375,23 @@ def test_slides_are_quoted_whole():
     unit = {"kind": "slides", "source_title": "Deck", "slide": 6, "section": "Momentum",
             "text": "Momentum. Momentum p = m v. A vector quantity. SI unit: kg m/s."}
     assert evidence.as_source(1, unit, "SI unit of momentum", 3.0, 1.0)["quote"] == unit["text"]
+
+
+def test_tests_with_old_question_shape_still_load(client):
+    """Older seeds stored "points" instead of "marks" and no type/topic: the student list must not 500."""
+    s = make_user()
+    teacher = make_user(role="teacher", name="Meera")
+    with SessionLocal() as db:
+        t = ClassTest(teacher_id=teacher.id, board="CBSE", grade="9", subject="Mathematics", title="Old shape",
+                      questions=[{"id": "q0", "text": "2 + 2?", "options": ["3", "4"], "answer": [1], "points": 2},
+                                 {"text": "Pick 1", "options": ["1", "2"], "answer": 0}])
+        db.add(t)
+        db.commit()
+        tid = t.id
+    listing = client.get(f"{API}/tests", headers=hdr(s))
+    assert listing.status_code == 200 and listing.json()["tests"][0]["max_score"] == 3
+    got = client.get(f"{API}/tests/{tid}", headers=hdr(s)).json()
+    assert [q["type"] for q in got["questions"]] == ["mcq", "mcq"] and "answer" not in got["questions"][0]
+    rep = client.post(f"{API}/tests/{tid}/submit", json={"answers": {"q0": [1], "q1": [1]}}, headers=hdr(s))
+    assert rep.status_code == 200 and rep.json()["test"]["attempt"]["score"] == 2
+    assert client.get(f"{API}/tests/{tid}/report", headers=hdr(teacher)).status_code == 200
