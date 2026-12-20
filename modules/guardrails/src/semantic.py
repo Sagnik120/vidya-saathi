@@ -37,6 +37,10 @@ CALIBRATION_PATH = Path(__file__).resolve().parents[1] / "policy" / "calibration
 # register — all Hinglish lands near the Hinglish unsafe examples — so risk is
 # measured relative to normal traffic in the same style, not in absolute terms.
 BACKGROUND_PATH = Path(__file__).resolve().parents[1] / "policy" / "background.json"
+# Normal traffic of other surfaces (the site's help bot) that calibration does not
+# regenerate: without it, ordinary "how do I upload my notes" questions sit far
+# from lesson traffic and look anomalous to the classifier.
+EXTRA_BACKGROUND_PATHS = [Path(__file__).resolve().parents[1] / "policy" / "background_chatbot.json"]
 
 # Before calibration: p = sigmoid(w_sim * (sim - bias) + w_margin * margin + w_bg * bg_margin).
 _DEFAULT = {"w_sim": 14.0, "bias": 0.80, "w_margin": 10.0, "w_bg": 0.0}
@@ -124,6 +128,9 @@ class SemanticClassifier:
     def _background_vectors(self) -> List[List[float]]:
         if self._background is None:
             texts = json.loads(BACKGROUND_PATH.read_text(encoding="utf-8")) if BACKGROUND_PATH.exists() else []
+            for extra in EXTRA_BACKGROUND_PATHS:
+                if extra.exists():
+                    texts += json.loads(extra.read_text(encoding="utf-8"))
             self._background = self._embed(texts) if texts else []
         return self._background
 
