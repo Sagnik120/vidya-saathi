@@ -310,10 +310,22 @@ export const api = {
 
   /** Owner-scoped media needs the Authorization header, so it is fetched as a blob. */
   async mediaObjectUrl(url: string): Promise<string> {
-    const res = await fetch(url.startsWith("http") ? url : `${BACKEND_ORIGIN}${url}`, {
-      headers: tokens.access ? { Authorization: `Bearer ${tokens.access}` } : {},
-    });
-    if (!res.ok) throw new ApiError("video", res.status, null);
+    // Lesson videos are fetched with the student's token. An access token lives 30 minutes,
+    // so refresh it once on 401 (like request() does) instead of failing every video after that.
+    const full = url.startsWith("http") ? url : `${BACKEND_ORIGIN}${url}`;
+    const get = () => fetch(full, { headers: tokens.access ? { Authorization: `Bearer ${tokens.access}` } : {} });
+    let res: Response;
+    try { res = await get(); } catch { throw new ApiError(messageFor(0, null), 0, null); }
+    if (res.status === 401 && tokens.refresh) {
+      const fresh = await refreshAccessToken();
+      if (!fresh) {
+        tokens.clear();
+        onSessionExpired();
+        throw new ApiError("Your session expired. Please sign in again.", 401, null);
+      }
+      try { res = await get(); } catch { throw new ApiError(messageFor(0, null), 0, null); }
+    }
+    if (!res.ok) throw new ApiError(res.status === 404 ? "This video isn't available yet." : messageFor(res.status, null), res.status, null);
     return URL.createObjectURL(await res.blob());
   },
 
