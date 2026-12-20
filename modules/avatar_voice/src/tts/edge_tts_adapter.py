@@ -81,6 +81,14 @@ class EdgeTTSAdapter:
         submaker = edge_tts.SubMaker()
         word_timestamps: List[WordTimestamp] = []
 
+        # Outbound call to the speech service: respect the client-side limit so a
+        # long lesson's many segments cannot burst past the service's quota.
+        try:
+            from modules.mlops.src.rate_limit import limiter
+            await limiter("tts").acquire_async()
+        except ImportError:
+            pass
+
         with open(mp3_path, "wb") as file:
             async for chunk in communicate.stream():
                 if chunk["type"] == "audio":
