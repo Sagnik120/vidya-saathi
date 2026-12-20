@@ -1,8 +1,8 @@
 """Admin / mentor portal: live classrooms, the escalation inbox, learning
 insights, AI quality and system health. Read-only over learner data.
 
-Access: users with role "admin" or "teacher" (mentors need the inbox), plus
-anyone listed in ADMIN_EMAILS.
+Access: admins (and anyone listed in ADMIN_EMAILS). Teachers may also use the
+live-classroom and mentor-inbox endpoints, scoped to their own students.
 """
 import os
 import time
@@ -17,10 +17,11 @@ from sqlalchemy.orm import Session
 
 from modules.backend.src.db.base import get_db
 from modules.backend.src.db.models import (
-    Escalation, Interaction, Lesson, LessonEvent, LessonNodeRow, PracticeAttempt, SafetyReview, User,
+    ClassTest, DoubtThread, Escalation, Interaction, Lesson, LessonEvent, LessonNodeRow, PracticeAttempt,
+    SafetyReview, TestAttempt, User,
 )
 from modules.backend.src.deps import get_current_user
-from modules.backend.src.services import escalation_service, lesson_service, safety_service
+from modules.backend.src.services import curriculum, escalation_service, lesson_service, safety_service, school
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 STARTED_AT = time.time()
@@ -37,6 +38,20 @@ def require_admin(user: User = Depends(get_current_user)) -> User:
     if user.role == "admin" or user.email.lower() in allowed:
         return user
     raise HTTPException(status_code=403, detail="This area is for admins.")
+
+
+def require_staff(user: User = Depends(get_current_user)) -> User:
+    """Admins and teachers. Teachers only ever see their own students (see _scope)."""
+    if user.role in STAFF_ROLES:
+        return user
+    return require_admin(user)
+
+
+def _scope(db: Session, user: User) -> Optional[set[str]]:
+    """Student ids a teacher looks after; None means everyone (admins)."""
+    if user.role == "teacher":
+        return {s.id for s, _, _ in school.students_of(db, user)}
+    return None
 
 
 def require_system_admin(user: User = Depends(require_admin)) -> User:
@@ -151,11 +166,12 @@ def overview(
 
 
 @router.get("/live")
-def live(_: User = Depends(require_admin), db: Session = Depends(get_db, scope="function")):
+def live(viewer: User = Depends(require_staff), db: Session = Depends(get_db, scope="function")):
+    mine = _scope(db, viewer)
     rows = []
     for session in _active_sessions():
         lesson = db.get(Lesson, session.lesson_id)
-        if lesson is None:
+        if lesson is None or (mine is not None and lesson.user_id not in mine):
             continue
         node = escalation_service.current_node_row(db, lesson)
         user = db.get(User, lesson.user_id)
@@ -175,10 +191,12 @@ def live(_: User = Depends(require_admin), db: Session = Depends(get_db, scope="
 @router.get("/escalations")
 def escalations(
     status: Optional[str] = Query(default=None),
-    _: User = Depends(require_admin),
+    viewer: User = Depends(require_staff),
     db: Session = Depends(get_db, scope="function"),
 ):
-    query = select(Escalation).order_by(Escalation.opened_at.desc())
+    mine = _scope(db, viewer)
+    only_mine = [Escalation.user_id.in_(mine or ["-"])] if mine is not None else []
+    query = select(Escalation).where(*only_mine).order_by(Escalation.opened_at.desc())
     if status == "open":
         query = query.where(Escalation.status.in_(NEEDS_MENTOR))
     elif status and status != "all":
@@ -208,7 +226,7 @@ def escalations(
             "needs_mentor": waiting,
             "learner_moved_on": esc.status in MOVED_ON,
         })
-    raw = dict(db.execute(select(Escalation.status, func.count()).group_by(Escalation.status)).all())
+    raw = dict(db.execute(select(Escalation.status, func.count()).where(*only_mine).group_by(Escalation.status)).all())
     counts = {
         "open": sum(raw.get(s, 0) for s in NEEDS_MENTOR),
         "continued": raw.get("continued", 0),
@@ -331,8 +349,10 @@ def quality(_: User = Depends(require_system_admin), db: Session = Depends(get_d
     return {
         "grounding": dict(grounding),
         "llm": {
-            "live": bool(os.getenv("GEMINI_API_KEY", "").strip()),
-            "model": os.getenv("GEMINI_MODEL", "gemini"),
+            "live": bool(os.getenv("GEMINI_API_KEY", "").strip() or os.getenv("GROQ_API_KEY", "").strip()),
+            "model": os.getenv("GEMINI_MODEL", "gemini") + (
+                f" → fallback Groq {os.getenv('GROQ_MODEL', 'llama-3.3-70b-versatile')}" if os.getenv("GROQ_API_KEY", "").strip() else ""),
+            "fallback": "groq" if os.getenv("GROQ_API_KEY", "").strip() else None,
             "cooldown_active": remaining > 0,
             "cooldown_remaining_sec": int(remaining),
         },
@@ -432,6 +452,7 @@ def learner(user_id: str, _: User = Depends(require_admin), db: Session = Depend
     profile = lesson_service.refresh_learner_profile(db, user.id)
     return {
         "learner": {**_learner_row(db, user), "grade": user.grade, "created_at": user.created_at.isoformat()},
+        "profile": _student_profile(db, user),
         "lessons": [lesson_service.lesson_summary(db, l) for l in lessons],
         "strong_concepts": profile.strong_concepts[:12],
         "weak_concepts": profile.weak_concepts[:12],
@@ -445,6 +466,78 @@ def learner(user_id: str, _: User = Depends(require_admin), db: Session = Depend
         ) or 0,
     }
 
+
+def _iso(dt) -> Optional[str]:
+    return _aware(dt).isoformat() if dt else None
+
+
+def _student_profile(db: Session, user: User) -> dict:
+    """The facts an admin needs about a student at a glance."""
+    board, grade = curriculum.normalise(user.board, user.grade)
+    mentor = school.mentor_of(db, user)
+    teachers = []
+    for subject in curriculum.subjects_for(user.board, user.grade):
+        t = school.subject_teacher(db, user, subject)
+        if t is not None:
+            teachers.append({"subject": subject, "teacher": t.full_name, "teacher_id": t.id})
+    doubts = db.scalars(select(DoubtThread).where(DoubtThread.student_id == user.id, DoubtThread.kind == "doubt")).all()
+    attempts = db.scalars(select(TestAttempt).where(TestAttempt.student_id == user.id)).all()
+    scored = [a for a in attempts if a.max_score]
+    prog = curriculum.subject_progress(db, user)
+    done = sum(v["done"] for v in prog.values())
+    total = sum(v["total"] for v in prog.values())
+    return {
+        "board": board, "grade": grade, "language": user.preferred_language, "level": user.preferred_level,
+        "verified": user.is_verified, "active": user.is_active,
+        "joined": _iso(user.created_at), "last_login": _iso(user.last_login_at),
+        "class_teacher": {"id": mentor.id, "name": mentor.full_name, "email": mentor.email} if mentor else None,
+        "teachers": teachers,
+        "syllabus_pct": round(100 * done / total) if total else 0,
+        "subjects": [{"name": k, "done": v["done"], "total": v["total"]} for k, v in prog.items()],
+        "doubts": {"total": len(doubts), "waiting": sum(1 for d in doubts if d.status == "escalated"),
+                   "resolved": sum(1 for d in doubts if d.status == "resolved")},
+        "tests": {"taken": len(scored),
+                  "avg_pct": round(sum(100 * a.score / a.max_score for a in scored) / len(scored)) if scored else None},
+    }
+
+
+@router.get("/staff/{user_id}")
+def staff_member(user_id: str, _: User = Depends(require_admin), db: Session = Depends(get_db, scope="function")):
+    """One teacher or admin: who they are, what they teach and what they've done."""
+    user = db.get(User, user_id)
+    if user is None or user.role not in STAFF_ROLES:
+        raise HTTPException(status_code=404, detail="Staff member not found.")
+    out = {
+        **_identity(user), "role": user.role, "verified": user.is_verified, "active": user.is_active,
+        "language": user.preferred_language, "joined": _iso(user.created_at), "last_login": _iso(user.last_login_at),
+    }
+    if user.role == "teacher":
+        students = school.students_of(db, user)
+        threads = db.scalars(select(DoubtThread).where(DoubtThread.teacher_id == user.id, DoubtThread.kind == "doubt")
+                             .order_by(DoubtThread.updated_at.desc())).all()
+        tests = db.scalars(select(ClassTest).where(ClassTest.teacher_id == user.id)).all()
+        atts = db.scalars(select(TestAttempt).where(TestAttempt.test_id.in_([t.id for t in tests] or ["-"]))).all()
+        scored = [a for a in atts if a.max_score]
+        names = {s.id: s.full_name for s, _, _ in students}
+        out.update({
+            "teaching": user.teaching_json or [], "class_teacher_of": user.class_teacher_of or [],
+            "students": len(students), "mentees": sum(1 for _, _, m in students if m),
+            "student_list": [{"id": s.id, "full_name": s.full_name, "board": s.board, "grade": s.grade,
+                              "subjects": subj, "is_mentor": m} for s, subj, m in students[:40]],
+            "doubts": {"total": len(threads), "waiting": sum(1 for d in threads if d.status == "escalated"),
+                       "answered": sum(1 for d in threads if d.status in ("answered", "resolved"))},
+            "recent_doubts": [{"id": d.id, "student": names.get(d.student_id, ""), "subject": d.subject, "topic": d.topic,
+                               "status": d.status, "updated_at": _iso(d.updated_at)} for d in threads[:6]],
+            "tests": {"count": len(tests), "attempts": len(atts),
+                      "avg_pct": round(sum(100 * a.score / a.max_score for a in scored) / len(scored)) if scored else None},
+            "open_escalations": db.scalar(select(func.count()).select_from(Escalation).where(
+                Escalation.user_id.in_(list(names) or ["-"]), Escalation.status.in_(NEEDS_MENTOR))) or 0,
+        })
+    else:
+        out["safety_decisions"] = db.scalar(
+            select(func.count()).select_from(SafetyReview).where(SafetyReview.reviewer_id == user.id)
+        ) or 0
+    return out
 
 
 @router.get("/staff")
