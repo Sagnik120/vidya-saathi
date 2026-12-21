@@ -234,9 +234,14 @@ def _consume_otp(db: Session, user: User, purpose: str, code: str) -> None:
     db.flush()
 
 
-def _dev_otp(code: str) -> Optional[str]:
-    """Expose the code directly so it is displayed in the portal."""
+def _dev_otp(code: str, reset: bool = False) -> Optional[str]:
+    """Expose the code so the portal can display it (demo without email).
+
+    Never for a password reset in production: that would hand anyone who types
+    a victim's email the code to take over the account."""
     if not settings.expose_dev_otp:
+        return None
+    if reset and settings.environment == "production":
         return None
     return code
 
@@ -568,7 +573,7 @@ def forgot_password(
     db.flush()
     background.add_task(email_service.send_password_reset_otp, user.email, user.full_name, code)
 
-    return MessageResponse(message=_GENERIC_RESET_MSG, dev_otp=_dev_otp(code))
+    return MessageResponse(message=_GENERIC_RESET_MSG, dev_otp=_dev_otp(code, reset=True))
 
 
 @router.post("/reset-password", response_model=MessageResponse)

@@ -28,7 +28,10 @@ from modules.backend.src.config import settings  # noqa: E402
 
 
 def preflight() -> None:
-    print(f"  Database        {settings.database_url}")
+    # Never print the password: this banner lands in the host's retained logs.
+    import re as _re
+    safe_db = _re.sub(r"://([^:/@]+):[^@]*@", r"://\1:****@", settings.database_url)
+    print(f"  Database        {safe_db}")
     print(f"  Environment     {settings.environment}")
 
     if settings.smtp_configured:

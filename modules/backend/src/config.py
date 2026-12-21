@@ -179,9 +179,16 @@ class Settings:
 
     @property
     def expose_dev_otp(self) -> bool:
-        # The OTP is always shown directly on-screen in the web portal for this
-        # demo, so dev_otp is always returned regardless of environment flags.
-        return True
+        """Show signup codes on screen. EXPOSE_DEV_OTP=true/false decides; unset
+        means on only while no email transport is configured, so a demo without
+        email still works and a site that really sends mail never leaks codes.
+        Password-reset codes are never shown in production (see auth_routes)."""
+        o = self._expose_dev_otp_override.lower()
+        if o in ("1", "true", "yes", "on"):
+            return True
+        if o in ("0", "false", "no", "off"):
+            return False
+        return not (self.smtp_configured or self.resend_configured)
 
     @property
     def enable_smtp_send(self) -> bool:
