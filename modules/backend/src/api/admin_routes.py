@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from modules.backend.src.db.base import get_db
 from modules.backend.src.db.models import (
     ClassTest, DoubtThread, Escalation, Interaction, Lesson, LessonEvent, LessonNodeRow, PracticeAttempt,
-    SafetyReview, TestAttempt, User,
+    ReportRow, SafetyReview, TestAttempt, User,
 )
 from modules.backend.src.deps import get_current_user
 from modules.backend.src.services import curriculum, escalation_service, lesson_service, safety_service, school
@@ -96,7 +96,8 @@ def overview(
     owner = {l.id: l.user_id for l in lessons}
     graded = db.scalars(select(Interaction).where(Interaction.correct.is_not(None))).all()
     escalations = db.scalars(select(Escalation)).all()
-    reports = [r for r in (lesson.report for lesson in lessons) if r is not None]
+    # One query, not one lazy load per lesson (that was ~170 round trips to Neon).
+    report_scores = db.scalars(select(ReportRow.score_pct)).all()
 
     active_today = {
         lid for (lid,) in db.execute(
@@ -153,7 +154,7 @@ def overview(
         "escalations_total": len(escalations),
         "questions_answered": len(graded),
         "accuracy_pct": _pct(sum(1 for q in graded if q.correct), len(graded)),
-        "avg_score_pct": round(sum(r.score_pct for r in reports) / len(reports), 1) if reports else 0.0,
+        "avg_score_pct": round(sum(report_scores) / len(report_scores), 1) if report_scores else 0.0,
         "funnel": {
             "concepts_checked": concepts_checked,
             "first_time": first_time,
@@ -202,16 +203,20 @@ def escalations(
     elif status and status != "all":
         query = query.where(Escalation.status == status)
     items = []
-    for esc in db.scalars(query.limit(200)).all():
-        lesson = db.get(Lesson, esc.lesson_id)
-        user = db.get(User, esc.user_id)
+    rows = db.scalars(query.limit(200)).all()
+    # Batch the lookups: per-row queries cost one database round trip each.
+    lesson_ids = {e.lesson_id for e in rows}
+    lessons_by_id = {l.id: l for l in db.scalars(select(Lesson).where(Lesson.id.in_(lesson_ids or ["-"]))).all()}
+    users_by_id = {u.id: u for u in db.scalars(select(User).where(User.id.in_({e.user_id for e in rows} or {"-"}))).all()}
+    wrong_by_node = {(lid, nid): n for lid, nid, n in db.execute(
+        select(Interaction.lesson_id, Interaction.node_id, func.count())
+        .where(Interaction.lesson_id.in_(lesson_ids or ["-"]), Interaction.correct.is_(False))
+        .group_by(Interaction.lesson_id, Interaction.node_id)).all()}
+    for esc in rows:
+        lesson = lessons_by_id.get(esc.lesson_id)
+        user = users_by_id.get(esc.user_id)
         last = lesson_service.latest_interaction(db, lesson, esc.node_id) if lesson else None
-        wrong = db.scalar(
-            select(func.count()).select_from(Interaction).where(
-                Interaction.lesson_id == esc.lesson_id, Interaction.node_id == esc.node_id,
-                Interaction.correct.is_(False),
-            )
-        ) or 0
+        wrong = wrong_by_node.get((esc.lesson_id, esc.node_id), 0)
         waiting = esc.status in NEEDS_MENTOR
         end = _now() if waiting else (_aware(esc.closed_at) or _now())
         items.append({
