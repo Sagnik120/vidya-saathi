@@ -1,0 +1,81 @@
+# Render Blueprint — VidyaSaathi API on the FREE plan (512 MB RAM, sleeps after 15 min idle).
+# Render dashboard -> New -> Blueprint -> pick this repo. Fill the `sync: false` values when asked.
+#
+# Free-plan profile: requirements-lite.txt (no torch / sentence-transformers), lexical
+# retrieval instead of neural embeddings, voice+slide lessons instead of the talking
+# avatar, one worker. Measured ~160 MB resident. The disk is wiped on every deploy and
+# restart, so the database MUST be Neon (DATABASE_URL); uploaded files and rendered
+# lesson media do not survive a restart on this plan.
+services:
+  - type: web
+    name: vidyasaathi-api
+    runtime: python
+    plan: free
+    region: singapore          # same region as the Neon database (ap-southeast-1)
+    buildCommand: pip install --upgrade pip && pip install -r requirements-lite.txt
+    startCommand: python scripts/run_server.py
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: ENVIRONMENT
+        value: production
+      - key: SERVE_LEGACY_UI
+        value: "false"
+      - key: RENDER_WORKERS
+        value: "1"
+      # --- small-instance profile ---
+      - key: EMBEDDING_BACKEND
+        value: lexical
+      - key: RERANKER_ENABLED
+        value: "false"
+      - key: VIDEO_MODE
+        value: lite
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: TOKENIZERS_PARALLELISM
+        value: "false"
+      # --- security ---
+      - key: SECRET_KEY
+        generateValue: true     # stable across restarts; changing it signs everyone out
+      - key: TRUST_PROXY_HEADERS
+        value: "true"           # Render's proxy sets X-Forwarded-For
+      - key: SEED_DEFAULT_USERS
+        value: "true"           # demo accounts for the judges; set false for real users
+      - key: DEFAULT_DEMO_PASSWORD
+        sync: false
+      - key: ADMIN_SIGNUP_CODE
+        sync: false
+      # --- frontend origin (your Vercel URL, no trailing slash) ---
+      - key: CORS_ORIGINS
+        sync: false             # e.g. https://vidyasaathi.vercel.app
+      # Optional, for Vercel preview URLs: scope it to YOUR project, never all of
+      # vercel.app, e.g. ^https://vidyasaathi(-[a-z0-9-]+)?\.vercel\.app$
+      - key: CORS_ORIGIN_REGEX
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false             # the Vercel URL, used in emails
+      # --- secrets ---
+      - key: DATABASE_URL
+        sync: false             # Neon pooled connection string
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
+      - key: GROQ_FALLBACK_MODEL
+        value: openai/gpt-oss-20b
+      - key: LANGSMITH_API_KEY
+        sync: false
+      - key: LANGSMITH_ENDPOINT
+        value: https://aws.api.smith.langchain.com
+      - key: LANGSMITH_PROJECT
+        value: vidyasaathi
+      # Email: Render blocks outbound SMTP, use Resend (HTTPS). Without it, signup
+      # codes are shown on screen and password reset is unavailable in production.
+      - key: RESEND_API_KEY
+        sync: false
