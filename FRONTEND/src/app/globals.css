@@ -147,6 +147,31 @@ body {
     outline: 2px solid var(--sky-500);
     outline-offset: 3px;
   }
+
+  /* Responsive safety. A grid item defaults to min-width:auto, so one wide child
+     (a sideways-scrolling tab strip, a truncated line, a chart) stretched its whole
+     column past the phone's edge and dragged the page sideways. With min-width:0
+     those children scroll / truncate inside the column as intended. In the base
+     layer so a utility like min-w-[…] still wins. */
+  .grid > * {
+    min-width: 0;
+  }
+  img,
+  video,
+  canvas,
+  svg {
+    max-width: 100%;
+  }
+  input[type="range"] {
+    min-width: 0;
+  }
+}
+
+/* Never let the page itself scroll sideways on a phone. `clip`, unlike `hidden`,
+   creates no scroll container, so sticky headers keep working. */
+html,
+body {
+  overflow-x: clip;
 }
 
 /* ---- textures ------------------------------------------------------------ */

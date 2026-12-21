@@ -148,18 +148,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* bottom room so floating buttons (Mor) never sit on top of the last bit of a page */}
       <main className="min-w-0 pb-28 lg:pb-24">{children}</main>
 
-      {/* mobile tab bar with a raised "new lesson" button */}
-      <nav className="fixed inset-x-3 bottom-3 z-40 flex items-center justify-around rounded-3xl border border-line bg-surface/95 px-2 py-2 shadow-[var(--shadow-lift)] backdrop-blur lg:hidden">
+      {/* mobile tab bar: every item, "New lesson" included, is a plain tab */}
+      <nav className="fixed inset-x-3 bottom-3 z-40 flex items-center justify-around rounded-3xl border border-line bg-surface/95 px-1.5 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[var(--shadow-lift)] backdrop-blur lg:hidden">
         {(staff ? nav.filter((n) => n.href !== "/profile").slice(0, 5) : nav.filter((n) => !["/profile", "/lab", "/lessons", "/progress", "/map", "/library", "/path"].includes(n.href))).map((item) =>
-          item.href === "/new" ? (
-            <Link key={item.href} href={item.href} aria-label={t(item.key)} className="-mt-8 grid h-14 w-14 place-items-center rounded-2xl bg-sky-600 text-white shadow-[0_10px_24px_-8px_rgb(59_102_174/0.8)]">
-              <Plus className="h-6 w-6" />
-            </Link>
-          ) : (
-            <Link key={item.href} href={item.href} className={cn("relative flex flex-col items-center gap-0.5 rounded-2xl px-3 py-1.5 text-[0.68rem]", isActive(item.href) ? "text-sky-700" : "text-ink-3")}>
+          (
+            <Link key={item.href} href={item.href} className={cn("relative flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-2xl px-1 py-1.5 text-[0.68rem]", isActive(item.href) ? "text-sky-700" : "text-ink-3")}>
               {isActive(item.href) && <motion.span layoutId="tab-pill" className="absolute inset-0 rounded-2xl bg-sky-50" />}
               <span className="relative">{item.icon}</span>
-              <span className="relative max-w-16 truncate">{t(item.key)}</span>
+              <span className="relative w-full truncate text-center">{t(item.key)}</span>
             </Link>
           )
         )}
